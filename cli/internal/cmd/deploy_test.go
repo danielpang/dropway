@@ -225,6 +225,46 @@ func TestDeploy_Send_RequiresTarget(t *testing.T) {
 	}
 }
 
+// TestDeploy_Component_BuildsThenDeploys deploys a single .jsx file: it is
+// compiled into index.html + bundled assets, and the manifest carries those
+// (plus the source) instead of the bare component.
+func TestDeploy_Component_BuildsThenDeploys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "App.jsx")
+	src := "import { Heart } from \"lucide-react\";\nexport default function App() { return <Heart className=\"text-rose-500\" />; }\n"
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DROPWAY_API_KEY", "shpd_test")
+	fc := newFakeClient(nil)
+	out, err := runDeploy(t, func(string, string) api.Client { return fc }, path, "--send", "--site-id", "site_x")
+	if err != nil {
+		t.Fatalf("deploy: %v\n%s", err, out)
+	}
+	var paths []string
+	types := map[string]string{}
+	for _, f := range fc.prepared.Manifest {
+		paths = append(paths, f.Path)
+		types[f.Path] = f.ContentType
+	}
+	if len(paths) != 4 || types["index.html"] != "text/html; charset=utf-8" || types["App.jsx"] != "text/plain; charset=utf-8" {
+		t.Fatalf("manifest = %v (%v)", paths, types)
+	}
+	if !strings.Contains(out, "Built App.jsx into a static site") {
+		t.Errorf("output does not mention the build:\n%s", out)
+	}
+}
+
+func TestDeploy_Component_BuildErrorIsReported(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "App.jsx")
+	if err := os.WriteFile(path, []byte("import x from \"left-pad\";\nexport default () => <p>{x}</p>;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := runDeploy(t, func(string, string) api.Client { return newFakeClient(nil) }, path)
+	if err == nil || !strings.Contains(err.Error(), `App.jsx:1:`) || !strings.Contains(err.Error(), `"left-pad"`) {
+		t.Fatalf("err = %v, want the compiler error located in App.jsx", err)
+	}
+}
+
 func TestDeploy_EmptyDir_Errors(t *testing.T) {
 	dir := t.TempDir()
 	factory := func(string, string) api.Client { return newFakeClient(nil) }

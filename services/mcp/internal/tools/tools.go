@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/danielpang/dropway/internal/errtrack"
+	"github.com/danielpang/dropway/internal/jsxbuild"
 	"github.com/danielpang/dropway/internal/skillspec"
 	slugpkg "github.com/danielpang/dropway/internal/slug"
 	"github.com/danielpang/dropway/services/mcp/internal/apiclient"
@@ -328,7 +330,7 @@ type deployFileIn struct {
 }
 type deploySiteIn struct {
 	Site    string         `json:"site" jsonschema:"the site slug (from list_sites or create_site)"`
-	Files   []deployFileIn `json:"files" jsonschema:"the files to publish; include an index.html for the site root"`
+	Files   []deployFileIn `json:"files" jsonschema:"the files to publish; include an index.html for the site root, or send exactly one .jsx/.tsx React component to have it compiled into the site"`
 	Publish *bool          `json:"publish,omitempty" jsonschema:"publish (go live) after upload; default true. false stages a version without going live"`
 }
 type deploySiteOut struct {
@@ -337,6 +339,9 @@ type deploySiteOut struct {
 	FilesUploaded int    `json:"files_uploaded" jsonschema:"how many new blobs were uploaded (unchanged files are skipped)"`
 	Published     bool   `json:"published"`
 	LiveURL       string `json:"live_url,omitempty"`
+	// Built names the component when a single .jsx/.tsx file was compiled into
+	// the deployed site (index.html + bundled assets + the source).
+	Built string `json:"built,omitempty" jsonschema:"the component file compiled into the site, when a single .jsx/.tsx file was deployed"`
 }
 
 type listSkillsIn struct {
@@ -684,6 +689,21 @@ func (svc *Service) DeploySite(ctx context.Context, token, slug string, files []
 		df = append(df, apiclient.DeployFile{Path: f.Path, Data: data, ContentType: f.ContentType})
 	}
 
+	// A lone React component is compiled into a site (index.html + bundled
+	// assets) first, the same build the CLI and dashboard use.
+	var built string
+	if len(df) == 1 && jsxbuild.IsSource(df[0].Path) {
+		files, berr := jsxbuild.Build(df[0].Path, df[0].Data)
+		if berr != nil {
+			return deploySiteOut{}, fmt.Errorf("mcp/tools: could not build %s:\n%w", df[0].Path, berr)
+		}
+		built = path.Base(df[0].Path)
+		df = df[:0]
+		for _, f := range files {
+			df = append(df, apiclient.DeployFile{Path: f.Path, Data: f.Data, ContentType: f.ContentType})
+		}
+	}
+
 	res, err := svc.API.Deploy(ctx, token, site.ID, df, publish)
 	if err != nil {
 		return deploySiteOut{}, writeAuthHint(err)
@@ -694,6 +714,7 @@ func (svc *Service) DeploySite(ctx context.Context, token, slug string, files []
 		FilesUploaded: res.FilesUploaded,
 		Published:     res.Published,
 		LiveURL:       res.LiveURL,
+		Built:         built,
 	}, nil
 }
 
@@ -1340,7 +1361,7 @@ func Register(server *mcpsdk.Server, svc *Service) {
 	}, svc.setAccessHandler)
 	addTool(server, svc, &mcpsdk.Tool{
 		Name:        "deploy_site",
-		Description: "Upload files to a site and publish them (go live). Args: site (slug), files ([{path, text or base64, content_type?}]), publish (default true). Include an index.html for the site root. Returns the live URL.",
+		Description: "Upload files to a site and publish them (go live). Args: site (slug), files ([{path, text or base64, content_type?}]), publish (default true). Include an index.html for the site root. Or send exactly one .jsx/.tsx file to deploy a React component: it is compiled into the site and its default export renders as the page. A component may import only react, react-dom, lucide-react and recharts, and may use Tailwind classes. Returns the live URL.",
 		// Explicit schema so `files` is a plain array and `publish` a plain boolean
 		// (not "[null, …]" unions that some clients coerce to strings).
 		InputSchema: inputSchema[deploySiteIn](),

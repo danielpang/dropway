@@ -162,6 +162,13 @@ export interface RevokeResult {
 export type PublishResult =
   operations["publish"]["responses"]["200"]["content"]["application/json"];
 
+/** Body of `POST /v1/sites/{id}/builds/jsx` (one component file to compile). */
+export type BuildJsxInput =
+  operations["buildJsx"]["requestBody"]["content"]["application/json"];
+
+/** One file of a compiled single-component site (path + UTF-8 text). */
+export type BuiltFile = components["schemas"]["BuiltFile"];
+
 /** Body of `POST /v1/sites/{id}/deployments/prepare` (the file manifest). */
 export type PrepareDeploymentInput =
   operations["prepareDeployment"]["requestBody"]["content"]["application/json"];
@@ -699,6 +706,19 @@ export const api = {
     input: { version_id: string },
   ): Promise<PublishResult> {
     return apiFetch<PublishResult>(`/v1/sites/${siteId}/publish`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  /**
+   * Compile one React component (.jsx/.tsx) into the files of a static site:
+   * index.html, the bundled app, Tailwind and the source. Stores nothing; the
+   * caller deploys the returned files like a dropped folder. A component error is
+   * a 400 whose message holds the compiler output.
+   */
+  buildJsx(siteId: string, input: BuildJsxInput): Promise<{ files: BuiltFile[] }> {
+    return apiFetch<{ files: BuiltFile[] }>(`/v1/sites/${siteId}/builds/jsx`, {
       method: "POST",
       body: JSON.stringify(input),
     });

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielpang/dropway/internal/jsxbuild"
 	"github.com/danielpang/dropway/services/mcp/internal/apiclient"
 	"github.com/danielpang/dropway/services/mcp/internal/store"
 )
@@ -570,6 +571,44 @@ func TestDeploySite_DecodesAndForwards(t *testing.T) {
 	// Result mapped from the API.
 	if out.VersionID != "v1" || out.LiveURL == "" || out.FilesUploaded != 2 || !out.Published {
 		t.Errorf("result not mapped: %+v", out)
+	}
+}
+
+func TestDeploySite_CompilesASingleComponent(t *testing.T) {
+	t.Cleanup(jsxbuild.Cleanup)
+	api := &fakeAPI{
+		listSitesResp: []apiclient.SiteSummary{{ID: "site-1", Slug: "docs"}},
+		deployResp:    apiclient.DeployResult{VersionID: "v1", Published: true},
+	}
+	svc := &Service{API: api}
+	src := "import { useState } from \"react\";\nexport default function App() { const [n] = useState(2); return <b>{n}</b>; }\n"
+	out, err := svc.DeploySite(context.Background(), "tok", "docs", []deployFileIn{{Path: "src/App.jsx", Text: src}}, true)
+	if err != nil {
+		t.Fatalf("DeploySite: %v", err)
+	}
+	paths := map[string]string{}
+	for _, f := range api.deployFiles {
+		paths[f.Path] = f.ContentType
+	}
+	if len(paths) != 4 || paths["index.html"] != "text/html; charset=utf-8" || paths["App.jsx"] == "" {
+		t.Errorf("deployed files = %v", paths)
+	}
+	if out.Built != "App.jsx" {
+		t.Errorf("Built = %q, want App.jsx", out.Built)
+	}
+}
+
+func TestDeploySite_ComponentBuildErrorIsReturned(t *testing.T) {
+	t.Cleanup(jsxbuild.Cleanup)
+	api := &fakeAPI{listSitesResp: []apiclient.SiteSummary{{ID: "site-1", Slug: "docs"}}}
+	svc := &Service{API: api}
+	_, err := svc.DeploySite(context.Background(), "tok", "docs",
+		[]deployFileIn{{Path: "App.tsx", Text: "export const x: number = 1;\n"}}, true)
+	if err == nil || !strings.Contains(err.Error(), "no default export") {
+		t.Fatalf("err = %v, want a no-default-export build error", err)
+	}
+	if api.deployFiles != nil {
+		t.Error("nothing should be deployed when the build fails")
 	}
 }
 

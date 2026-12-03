@@ -180,6 +180,9 @@ func New(verifier middleware.Verifier, api *handlers.API, baseLogger *slog.Logge
 			r.Get("/{id}/files/content", api.ReadSiteFile)
 			r.Get("/{id}/download", api.DownloadSite)
 
+			// Compile a single .jsx/.tsx component into site files (dashboard
+			// single-file deploys). Stateless: the caller then deploys the files.
+			r.Post("/{id}/builds/jsx", api.BuildJSX)
 			r.Post("/{id}/deployments/prepare", api.PrepareDeployment)
 			r.Post("/{id}/deployments", api.FinalizeDeployment)
 			r.Post("/{id}/publish", api.Publish)

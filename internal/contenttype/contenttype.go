@@ -49,6 +49,10 @@ var byExt = map[string]string{
 	".webm":        "video/webm",
 	".mp3":         "audio/mpeg",
 	".wav":         "audio/wav",
+	// Component source kept next to a single-file build (internal/jsxbuild),
+	// served as text so it opens readable in a browser instead of downloading.
+	".jsx": "text/plain; charset=utf-8",
+	".tsx": "text/plain; charset=utf-8",
 }
 
 // ForPath guesses a file's content type from its extension via an explicit table,

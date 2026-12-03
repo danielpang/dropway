@@ -54,6 +54,8 @@ describe("contentTypeForPath", () => {
     expect(contentTypeForPath("logo.PNG")).toBe("image/png");
     expect(contentTypeForPath("data.bin")).toBe("application/octet-stream");
     expect(contentTypeForPath("noext")).toBe("application/octet-stream");
+    expect(contentTypeForPath("App.jsx")).toBe("text/plain; charset=utf-8");
+    expect(contentTypeForPath("Chart.tsx")).toBe("text/plain; charset=utf-8");
   });
 });
 

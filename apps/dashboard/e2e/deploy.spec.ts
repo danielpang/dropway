@@ -50,7 +50,7 @@ test("new user: sign up → org → site → drag-and-drop deploy goes live", as
   // 5. Deploy: set the dropzone's hidden folder input to the example directory.
   //    This is the same path the "Choose folder" picker triggers (collectInputFiles
   //    → buildManifest → prepare → direct blob upload → finalize → publish).
-  const fileInput = page.locator('input[type="file"]');
+  const fileInput = page.getByTestId("deploy-folder-input");
   await fileInput.setInputFiles(FIXTURE_DIR);
 
   // 6. Drop → live: the dropzone reaches its success state with the live URL.

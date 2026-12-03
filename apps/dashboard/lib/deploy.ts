@@ -18,6 +18,7 @@
  */
 
 import {
+  buildJsxAction,
   finalizeDeploymentAction,
   prepareDeploymentAction,
   publishVersionAction,
@@ -27,14 +28,17 @@ import {
   buildManifest,
   collectDataTransferItems,
   collectInputFiles,
+  isComponentDrop,
+  MAX_COMPONENT_BYTES,
   type DroppedFile,
 } from "@/lib/deploy-manifest";
 
 // Re-export the folder-collection helpers + type so the dropzone imports one module.
-export { collectDataTransferItems, collectInputFiles };
+export { collectDataTransferItems, collectInputFiles, isComponentDrop };
 export type { DroppedFile };
 
 export type DeployProgress =
+  | { phase: "building"; name: string }
   | { phase: "hashing"; done: number; total: number }
   | { phase: "preparing" }
   | { phase: "uploading"; done: number; total: number }
@@ -135,4 +139,39 @@ export async function deployFolder(opts: {
     versionId,
     fileCount: files.length,
   };
+}
+
+/**
+ * Deploy one React component (.jsx/.tsx): the API compiles it into site files
+ * (index.html, the bundled app, Tailwind, the source), then those deploy exactly
+ * like a dropped folder. Never throws, same as deployFolder.
+ */
+export async function deployComponent(opts: {
+  siteId: string;
+  file: DroppedFile;
+  onProgress?: (p: DeployProgress) => void;
+}): Promise<DeployOutcome> {
+  const { siteId, file, onProgress } = opts;
+  const name = file.path.split("/").pop() ?? file.path;
+  if (file.file.size > MAX_COMPONENT_BYTES) {
+    return {
+      ok: false,
+      message: `${name} is larger than ${MAX_COMPONENT_BYTES / 1024} KiB, the limit for a single-file build.`,
+    };
+  }
+
+  onProgress?.({ phase: "building", name });
+  let built: Awaited<ReturnType<typeof buildJsxAction>>;
+  try {
+    built = await buildJsxAction({ siteId, filename: name, source: await file.file.text() });
+  } catch {
+    return { ok: false, message: `Could not read or build ${name}. Try again.` };
+  }
+  if (!built.ok) return { ok: false, message: built.message };
+
+  const files: DroppedFile[] = built.files.map((f) => ({
+    path: f.path,
+    file: new File([f.content], f.path.split("/").pop() ?? f.path, { type: f.content_type }),
+  }));
+  return deployFolder({ siteId, files, onProgress });
 }

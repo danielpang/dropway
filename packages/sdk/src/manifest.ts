@@ -67,6 +67,9 @@ const BY_EXT: Record<string, string> = {
   ".wasm": "application/wasm",
   ".webmanifest": "application/manifest+json",
   ".txt": "text/plain; charset=utf-8",
+  // Component source kept next to a single-file build (internal/jsxbuild).
+  ".jsx": "text/plain; charset=utf-8",
+  ".tsx": "text/plain; charset=utf-8",
   ".xml": "application/xml",
   ".ico": "image/x-icon",
   ".png": "image/png",

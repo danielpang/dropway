@@ -736,6 +736,59 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/sites/{id}/builds/jsx:
+    post:
+      summary: Compile a single React component file into static site files
+      description: >
+        Compiles one .jsx or .tsx file into the files of a static site: index.html,
+        a bundled and minified app script, the Tailwind browser build, and the
+        source file itself. The component may import react, react-dom,
+        lucide-react and recharts (pinned and bundled; nothing loads from a CDN).
+        Its default export is rendered into the page. Nothing is stored: deploy
+        the returned files with prepare, upload and finalize as usual. Requires
+        permission to deploy to the site, and is rate limited per user.
+      operationId: buildJsx
+      parameters:
+        - { $ref: "#/components/parameters/SiteID" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, source]
+              properties:
+                filename:
+                  type: string
+                  description: The component's file name, ending in .jsx or .tsx (e.g. App.jsx).
+                source:
+                  type: string
+                  description: The component file's UTF-8 text (at most 512 KiB).
+      responses:
+        "200":
+          description: The built site files
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [files]
+                properties:
+                  files:
+                    type: array
+                    items: { $ref: "#/components/schemas/BuiltFile" }
+        "400":
+          description: >
+            Malformed request, or the component failed to build (error
+            "build_failed"; message holds the compiler errors, one per line, as
+            file:line:column: text).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { description: Build rate limit exceeded; retry after the Retry-After header }
+
   /v1/sites/{id}/deployments/prepare:
     post:
       summary: Prepare a deployment — discover missing blobs + presigned uploads
@@ -4125,6 +4178,15 @@ components:
           type: string
           description: Content hash (lowercase hex). The server derives the R2 key from org + this.
         size: { type: integer, format: int64 }
+        content_type: { type: string }
+
+    BuiltFile:
+      type: object
+      description: One file of a site produced by a build, ready to deploy at path.
+      required: [path, content, content_type]
+      properties:
+        path: { type: string, description: Site-relative path, e.g. index.html or assets/app-1a2b3c4d5e6f.js. }
+        content: { type: string, description: The file's UTF-8 text. }
         content_type: { type: string }
 
     Skill:
