@@ -166,8 +166,9 @@ export type PublishResult =
 export type BuildJsxInput =
   operations["buildJsx"]["requestBody"]["content"]["application/json"];
 
-/** One file of a compiled single-component site (path + UTF-8 text). */
-export type BuiltFile = components["schemas"]["BuiltFile"];
+/** Successful body of `POST /v1/sites/{id}/builds/jsx` (the built site's files). */
+export type BuildJsxResult =
+  operations["buildJsx"]["responses"]["200"]["content"]["application/json"];
 
 /** Body of `POST /v1/sites/{id}/deployments/prepare` (the file manifest). */
 export type PrepareDeploymentInput =
@@ -717,8 +718,8 @@ export const api = {
    * caller deploys the returned files like a dropped folder. A component error is
    * a 400 whose message holds the compiler output.
    */
-  buildJsx(siteId: string, input: BuildJsxInput): Promise<{ files: BuiltFile[] }> {
-    return apiFetch<{ files: BuiltFile[] }>(`/v1/sites/${siteId}/builds/jsx`, {
+  buildJsx(siteId: string, input: BuildJsxInput): Promise<BuildJsxResult> {
+    return apiFetch<BuildJsxResult>(`/v1/sites/${siteId}/builds/jsx`, {
       method: "POST",
       body: JSON.stringify(input),
     });

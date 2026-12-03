@@ -2641,14 +2641,6 @@ export interface components {
             size: number;
             content_type?: string;
         };
-        /** @description One file of a site produced by a build, ready to deploy at path. */
-        BuiltFile: {
-            /** @description Site-relative path */
-            path: string;
-            /** @description The file's UTF-8 text. */
-            content: string;
-            content_type: string;
-        };
         /** @description An org-shared Claude skill: a directory with a root SKILL.md plus supporting files, content-addressed like a deploy. Versions are immutable but v1 exposes only the current one (finalize publishes). */
         Skill: {
             /** Format: uuid */
@@ -4050,7 +4042,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        files: components["schemas"]["BuiltFile"][];
+                        files: components["schemas"]["SiteFilePayload"][];
                     };
                 };
             };

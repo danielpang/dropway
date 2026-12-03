@@ -19,6 +19,7 @@
 
 import {
   buildJsxAction,
+  type BuildJsxActionResult,
   finalizeDeploymentAction,
   prepareDeploymentAction,
   publishVersionAction,
@@ -161,7 +162,7 @@ export async function deployComponent(opts: {
   }
 
   onProgress?.({ phase: "building", name });
-  let built: Awaited<ReturnType<typeof buildJsxAction>>;
+  let built: BuildJsxActionResult;
   try {
     built = await buildJsxAction({ siteId, filename: name, source: await file.file.text() });
   } catch {
@@ -169,9 +170,12 @@ export async function deployComponent(opts: {
   }
   if (!built.ok) return { ok: false, message: built.message };
 
-  const files: DroppedFile[] = built.files.map((f) => ({
-    path: f.path,
-    file: new File([f.content], f.path.split("/").pop() ?? f.path, { type: f.content_type }),
-  }));
+  const files: DroppedFile[] = built.files.map((f) => {
+    const path = f.path ?? "";
+    const content = f.content ?? "";
+    const data =
+      f.encoding === "base64" ? Uint8Array.from(atob(content), (c) => c.charCodeAt(0)) : content;
+    return { path, file: new File([data], path.split("/").pop() ?? path, { type: f.content_type }) };
+  });
   return deployFolder({ siteId, files, onProgress });
 }

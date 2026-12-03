@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -539,7 +540,9 @@ func (c *Client) do(ctx context.Context, method, path, token string, body, out a
 		return err
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	// 16 MiB: whole-site downloads (a 10 MiB inline budget) and component builds
+	// return file bytes inline, JSON-escaped.
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg := ""
@@ -629,6 +632,33 @@ type SiteDownload struct {
 	SiteID    string        `json:"site_id"`
 	Files     []FilePayload `json:"files"`
 	Truncated bool          `json:"truncated"`
+}
+
+// BuildJSX calls POST /v1/sites/{id}/builds/jsx: the API compiles one React
+// component into the files of a static site (index.html, bundled assets and the
+// source), ready to Deploy. A component error is an *Error with status 400 whose
+// Message holds the compiler output.
+func (c *Client) BuildJSX(ctx context.Context, token, siteID, filename, source string) ([]DeployFile, error) {
+	var out struct {
+		Files []FilePayload `json:"files"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/v1/sites/"+siteID+"/builds/jsx", token,
+		map[string]string{"filename": filename, "source": source}, &out); err != nil {
+		return nil, err
+	}
+	files := make([]DeployFile, 0, len(out.Files))
+	for _, f := range out.Files {
+		data := []byte(f.Content)
+		if f.Encoding == "base64" {
+			b, err := base64.StdEncoding.DecodeString(f.Content)
+			if err != nil {
+				return nil, fmt.Errorf("build: file %q has invalid base64: %w", f.Path, err)
+			}
+			data = b
+		}
+		files = append(files, DeployFile{Path: f.Path, Data: data, ContentType: f.ContentType})
+	}
+	return files, nil
 }
 
 // DownloadSite calls GET /v1/sites/{id}/download.

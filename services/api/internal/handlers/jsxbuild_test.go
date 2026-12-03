@@ -18,13 +18,14 @@ import (
 )
 
 func jsxBuildRouter(t *testing.T, a *API, userID, role string) http.Handler {
+	return jsxBuildRouterWith(t, a, userID, role, newRateLimiter(30, 10, time.Minute))
+}
+
+func jsxBuildRouterWith(t *testing.T, a *API, userID, role string, limiter *rateLimiter) http.Handler {
 	t.Cleanup(jsxbuild.Cleanup) // remove the unpacked vendor dir the build leaves for reuse
-	saved := jsxBuildLimiter
-	jsxBuildLimiter = newRateLimiter(30, 10, time.Minute)
-	t.Cleanup(func() { jsxBuildLimiter = saved })
 	r := chi.NewRouter()
 	r.Use(middleware.Auth(fakeVerifier{claims: claims(userID, "org_1", role)}))
-	r.Post("/v1/sites/{id}/builds/jsx", a.BuildJSX)
+	r.With(jsxBuildLimiter(limiter)).Post("/v1/sites/{id}/builds/jsx", a.BuildJSX)
 	return r
 }
 
@@ -50,11 +51,11 @@ func TestBuildJSX_ReturnsSiteFiles(t *testing.T) {
 	}
 	var resp jsxBuildResponse
 	mustJSON(t, rr, &resp)
-	got := map[string]jsxBuildFile{}
+	got := map[string]siteFilePayload{}
 	for _, f := range resp.Files {
 		got[f.Path] = f
 	}
-	if got["index.html"].ContentType != "text/html; charset=utf-8" || got["App.jsx"].Content != src {
+	if got["index.html"].ContentType != "text/html; charset=utf-8" || got["App.jsx"].Content != src || got["App.jsx"].Encoding != "utf8" {
 		t.Errorf("files = %+v", resp.Files)
 	}
 	if len(resp.Files) != 4 {
@@ -106,8 +107,7 @@ func TestBuildJSX_RejectsUnknownFields(t *testing.T) {
 }
 
 func TestBuildJSX_RateLimited(t *testing.T) {
-	h := jsxBuildRouter(t, newJSXBuildAPI(false), "owner_1", "member")
-	jsxBuildLimiter = newRateLimiter(1, 1, time.Minute)
+	h := jsxBuildRouterWith(t, newJSXBuildAPI(false), "owner_1", "member", newRateLimiter(1, 1, time.Minute))
 	body := jsxBuildBody("App.jsx", "export default () => <p/>;\n")
 	if rr := do(t, h, http.MethodPost, "/v1/sites/s1/builds/jsx", body); rr.Code != http.StatusOK {
 		t.Fatalf("first build: %d %s", rr.Code, rr.Body.String())

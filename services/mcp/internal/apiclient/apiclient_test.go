@@ -385,3 +385,39 @@ func TestDo_NoCaptureOnNonAuthFailure(t *testing.T) {
 		t.Errorf("captured %d events for a 400, want 0", len(em.events))
 	}
 }
+
+func TestBuildJSX_DecodesFilesAndPassesBuildErrors(t *testing.T) {
+	var sent map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/sites/s1/builds/jsx" || r.Method != http.MethodPost {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.Header().Set("Content-Type", "application/json")
+		if sent["source"] == "bad" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"build_failed","message":"App.jsx:1:1: boom"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"files":[
+			{"path":"index.html","content":"<p>","encoding":"utf8","content_type":"text/html; charset=utf-8"},
+			{"path":"bin","content":"AAE=","encoding":"base64","content_type":"application/octet-stream"}]}`))
+	}))
+	defer srv.Close()
+	c := New(srv.URL)
+
+	files, err := c.BuildJSX(context.Background(), "tok", "s1", "App.jsx", "ok")
+	if err != nil {
+		t.Fatalf("BuildJSX: %v", err)
+	}
+	if sent["filename"] != "App.jsx" || len(files) != 2 || string(files[0].Data) != "<p>" ||
+		!bytes.Equal(files[1].Data, []byte{0, 1}) || files[0].ContentType != "text/html; charset=utf-8" {
+		t.Errorf("sent %v, files %+v", sent, files)
+	}
+
+	_, err = c.BuildJSX(context.Background(), "tok", "s1", "App.jsx", "bad")
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusBadRequest || apiErr.Message != "App.jsx:1:1: boom" {
+		t.Errorf("err = %v, want the API's 400 build message", err)
+	}
+}

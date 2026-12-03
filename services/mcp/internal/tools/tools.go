@@ -26,7 +26,6 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/danielpang/dropway/internal/errtrack"
-	"github.com/danielpang/dropway/internal/jsxbuild"
 	"github.com/danielpang/dropway/internal/skillspec"
 	slugpkg "github.com/danielpang/dropway/internal/slug"
 	"github.com/danielpang/dropway/services/mcp/internal/apiclient"
@@ -66,6 +65,9 @@ type ControlPlane interface {
 	CreateSite(ctx context.Context, token, slug, accessMode string) (apiclient.Site, error)
 	SetAccess(ctx context.Context, token, siteID, mode, password string) error
 	Deploy(ctx context.Context, token, siteID string, files []apiclient.DeployFile, publish bool) (apiclient.DeployResult, error)
+	// BuildJSX compiles one React component into site files (the API holds the
+	// compiler, its rate limit and the deploy-permission check).
+	BuildJSX(ctx context.Context, token, siteID, filename, source string) ([]apiclient.DeployFile, error)
 	CreateSkill(ctx context.Context, token, slug, title string, folders []string) (apiclient.SkillInfo, error)
 	UploadSkill(ctx context.Context, token, skillID string, files []apiclient.FileUpload) (apiclient.UploadResult, error)
 	SetSkillFolders(ctx context.Context, token, skillID string, folderIDs []string) error
@@ -661,6 +663,14 @@ func (svc *Service) SetAccess(ctx context.Context, token, slug, mode, password s
 	return setAccessOut{Slug: slug, Mode: mode}, nil
 }
 
+// isComponentSource reports whether p names a React component deploy_site sends
+// to the API's build (internal/jsxbuild.IsSource; not imported, so the MCP binary
+// does not link the compiler).
+func isComponentSource(p string) bool {
+	ext := strings.ToLower(path.Ext(p))
+	return ext == ".jsx" || ext == ".tsx"
+}
+
 // DeploySite uploads files to a site and (by default) publishes them, via the Go
 // API's deploy loop. The slug is resolved to its id under RLS first (confirming the
 // site is in the caller's org); the rest runs in the API (blob verification, version
@@ -690,17 +700,23 @@ func (svc *Service) DeploySite(ctx context.Context, token, slug string, files []
 	}
 
 	// A lone React component is compiled into a site (index.html + bundled
-	// assets) first, the same build the CLI and dashboard use.
+	// assets) first, by the API's build endpoint: the build the CLI and dashboard
+	// use, under the API's rate limit.
 	var built string
-	if len(df) == 1 && jsxbuild.IsSource(df[0].Path) {
-		files, berr := jsxbuild.Build(df[0].Path, df[0].Data)
+	if len(df) == 1 && isComponentSource(df[0].Path) {
+		files, berr := svc.API.BuildJSX(ctx, token, site.ID, df[0].Path, string(df[0].Data))
 		if berr != nil {
-			return deploySiteOut{}, fmt.Errorf("mcp/tools: could not build %s:\n%w", df[0].Path, berr)
+			var apiErr *apiclient.Error
+			if errors.As(berr, &apiErr) && apiErr.Status == http.StatusBadRequest && apiErr.Message != "" {
+				return deploySiteOut{}, fmt.Errorf("mcp/tools: could not build %s:\n%s", df[0].Path, apiErr.Message)
+			}
+			return deploySiteOut{}, writeAuthHint(berr)
 		}
-		built = path.Base(df[0].Path)
-		df = df[:0]
+		df = files
 		for _, f := range files {
-			df = append(df, apiclient.DeployFile{Path: f.Path, Data: f.Data, ContentType: f.ContentType})
+			if isComponentSource(f.Path) {
+				built = f.Path // the source, kept under the base name the build used
+			}
 		}
 	}
 

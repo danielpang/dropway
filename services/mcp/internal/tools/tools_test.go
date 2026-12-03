@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,8 @@ type fakeAPI struct {
 	deployPublish             bool
 	deployResp                apiclient.DeployResult
 	deployErr                 error
+
+	buildFilename string
 
 	createSkillToken, createSkillSlug, createSkillTitle string
 	createSkillFolders                                  []string
@@ -177,6 +180,25 @@ func (f *fakeAPI) Deploy(_ context.Context, token, siteID string, files []apicli
 		return apiclient.DeployResult{}, f.deployErr
 	}
 	return f.deployResp, nil
+}
+
+// BuildJSX stands in for the API endpoint: it runs the real compiler and returns
+// a component error as the endpoint's 400.
+func (f *fakeAPI) BuildJSX(_ context.Context, _, _, filename, source string) ([]apiclient.DeployFile, error) {
+	f.buildFilename = filename
+	files, err := jsxbuild.Build(filename, []byte(source))
+	var buildErr *jsxbuild.Error
+	if errors.As(err, &buildErr) {
+		return nil, &apiclient.Error{Status: http.StatusBadRequest, Message: buildErr.Error()}
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]apiclient.DeployFile, 0, len(files))
+	for _, bf := range files {
+		out = append(out, apiclient.DeployFile{Path: bf.Path, Data: bf.Data, ContentType: bf.ContentType})
+	}
+	return out, nil
 }
 func (f *fakeAPI) CreateSkill(_ context.Context, token, slug, title string, folders []string) (apiclient.SkillInfo, error) {
 	f.createSkillToken, f.createSkillSlug, f.createSkillTitle, f.createSkillFolders = token, slug, title, folders
@@ -593,8 +615,8 @@ func TestDeploySite_CompilesASingleComponent(t *testing.T) {
 	if len(paths) != 4 || paths["index.html"] != "text/html; charset=utf-8" || paths["App.jsx"] == "" {
 		t.Errorf("deployed files = %v", paths)
 	}
-	if out.Built != "App.jsx" {
-		t.Errorf("Built = %q, want App.jsx", out.Built)
+	if out.Built != "App.jsx" || api.buildFilename != "src/App.jsx" {
+		t.Errorf("Built = %q (sent %q), want App.jsx", out.Built, api.buildFilename)
 	}
 }
 

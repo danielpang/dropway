@@ -18,11 +18,27 @@ import (
 // POST /v1/sites/{id}/builds/jsx
 // ---------------------------------------------------------------------------
 
-// jsxBuildLimiter caps builds per user: a build costs up to a CPU-second and
+// JSXBuildLimiter caps builds per user: a build costs up to a CPU-second and
 // stores nothing, so it is the cheapest way to load the API. 30 a minute (burst
 // 10) is far above a person deploying, and an agent iterating on a component.
 // internal/jsxbuild separately caps how many builds run at once.
-var jsxBuildLimiter = newRateLimiter(30, 10, 10*time.Minute)
+func JSXBuildLimiter() func(http.Handler) http.Handler {
+	return jsxBuildLimiter(newRateLimiter(30, 10, 10*time.Minute))
+}
+
+func jsxBuildLimiter(limiter *rateLimiter) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if t, ok := tenant(r.Context()); ok {
+				if allowed, retry := limiter.allow(t.OrgID + ":" + t.UserID); !allowed {
+					httpx.WriteRateLimited(w, retry, "rate_limited", "too many builds; retry after the indicated delay")
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
 
 type jsxBuildRequest struct {
 	// Filename is the uploaded component's name, e.g. "App.jsx" or "chart.tsx".
@@ -31,14 +47,8 @@ type jsxBuildRequest struct {
 	Source string `json:"source"`
 }
 
-type jsxBuildFile struct {
-	Path        string `json:"path"`
-	Content     string `json:"content"`
-	ContentType string `json:"content_type"`
-}
-
 type jsxBuildResponse struct {
-	Files []jsxBuildFile `json:"files"`
+	Files []siteFilePayload `json:"files"`
 }
 
 // BuildJSX compiles one React component file into the files of a static site
@@ -70,10 +80,6 @@ func (a *API) BuildJSX(w http.ResponseWriter, r *http.Request) {
 	if !a.allowProjectSiteContentMutation(w, r, t, siteID) {
 		return
 	}
-	if ok, retry := jsxBuildLimiter.allow(t.OrgID + ":" + t.UserID); !ok {
-		httpx.WriteRateLimited(w, retry, "rate_limited", "too many builds; retry after the indicated delay")
-		return
-	}
 
 	var req jsxBuildRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -92,9 +98,12 @@ func (a *API) BuildJSX(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := jsxBuildResponse{Files: make([]jsxBuildFile, 0, len(files))}
+	resp := jsxBuildResponse{Files: make([]siteFilePayload, 0, len(files))}
 	for _, f := range files {
-		resp.Files = append(resp.Files, jsxBuildFile{Path: f.Path, Content: string(f.Data), ContentType: f.ContentType})
+		content, encoding := encodeFileContent(f.Data)
+		resp.Files = append(resp.Files, siteFilePayload{
+			Path: f.Path, Content: content, Encoding: encoding, ContentType: f.ContentType, Size: int64(len(f.Data)),
+		})
 	}
 	logger(r).Info("jsx build", "site_id", siteID, "org_id", t.OrgID, "files", len(files))
 	httpx.WriteJSON(w, http.StatusOK, resp)

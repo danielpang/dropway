@@ -5,12 +5,12 @@ import { revalidatePath } from "next/cache";
 import {
   api,
   ApiError,
-  type BuiltFile,
   type ManifestFile,
   type PublishResult,
   type QuotaExceeded,
   type SiteComment,
   type SiteDownload,
+  type SiteFilePayload,
   type Version,
 } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/action-errors";
@@ -160,7 +160,7 @@ function deployErrorMessage(err: unknown, fallback: string): string {
 }
 
 export type BuildJsxActionResult =
-  | { ok: true; files: BuiltFile[] }
+  | { ok: true; files: SiteFilePayload[] }
   | { ok: false; message: string };
 
 /**
@@ -178,16 +178,17 @@ export async function buildJsxAction(input: {
       filename: input.filename,
       source: input.source,
     });
-    return { ok: true, files: res.files };
+    return { ok: true, files: res.files ?? [] };
   } catch (err) {
-    if (err instanceof ApiError && err.status === 400) {
-      const message = (err.body as { message?: string } | null)?.message;
-      if (message) return { ok: false, message };
-    }
     if (err instanceof ApiError && err.status === 429) {
       return { ok: false, message: "Too many builds in a short time. Wait a minute and try again." };
     }
-    return { ok: false, message: deployErrorMessage(err, "Could not build the component. Try again.") };
+    return {
+      ok: false,
+      message: apiErrorMessage(err, "Could not build the component. Try again.", {
+        403: "You don't have permission to deploy to this site.",
+      }),
+    };
   }
 }
 

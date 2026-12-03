@@ -63,9 +63,11 @@ builds need no network. esbuild then tree-shakes each package using its
 `"sideEffects": false` metadata. For example, a page that uses two lucide icons
 ships two icons, not about 900 KB of them.
 
-The CLI and the MCP server call the package in-process. The dashboard calls the API
-endpoint, because the browser cannot run the Go compiler. The endpoint is
-site-scoped and needs permission to deploy to the site. It stores nothing.
+The CLI calls the package in-process, on the user's own machine. The dashboard and
+the MCP server call the API endpoint, so every server-side build goes through one
+place. The endpoint is site-scoped, needs permission to deploy to the site, and is
+rate limited per user. It stores nothing; its response lists the files inline
+(`SiteFilePayload`, the same shape as a site download).
 
 ### Changing a pinned version
 

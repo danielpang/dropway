@@ -170,13 +170,16 @@ func Build(name string, source []byte) ([]File, error) {
 
 	appPath := "assets/app-" + shortHash(app) + ".js"
 	twPath := "assets/tailwind-" + shortHash(tailwind) + ".js"
-	const js = "text/javascript; charset=utf-8"
-	return []File{
-		{Path: "index.html", Data: indexHTML(base, appPath, twPath), ContentType: "text/html; charset=utf-8"},
-		{Path: appPath, Data: app, ContentType: js},
-		{Path: twPath, Data: tailwind, ContentType: js},
-		{Path: base, Data: source, ContentType: contenttype.ForPath(base)},
-	}, nil
+	files := []File{
+		{Path: "index.html", Data: indexHTML(base, appPath, twPath)},
+		{Path: appPath, Data: app},
+		{Path: twPath, Data: tailwind},
+		{Path: base, Data: source},
+	}
+	for i := range files {
+		files[i].ContentType = contenttype.ForPath(files[i].Path)
+	}
+	return files, nil
 }
 
 // moduleShape is what Build needs to know about the component file.
@@ -236,12 +239,18 @@ func analyze(name string, source []byte, loader api.Loader) (moduleShape, error)
 	return shape, nil
 }
 
+// The entry imports the runtime before the component; ES modules evaluate in
+// import order, so the runtime's error handlers are in place first.
 const (
-	pluginNS    = "dropway"
-	appModule   = "dropway:app"
-	runtimeMod  = "dropway:runtime"
-	entryMount  = "import \"" + runtimeMod + "\";\nimport App from \"" + appModule + "\";\nimport { mount } from \"" + runtimeMod + "\";\nmount(App);\n"
-	entryLoadAs = "import \"" + runtimeMod + "\";\nimport \"" + appModule + "\";\n"
+	pluginNS   = "dropway"
+	appModule  = "dropway:app"
+	entryMount = `import { mount } from "dropway:runtime";
+import App from "dropway:app";
+mount(App);
+`
+	entryLoadAs = `import "dropway:runtime";
+import "dropway:app";
+`
 )
 
 // bundle runs the real build: an entry that loads the error-reporting runtime
@@ -266,7 +275,7 @@ func bundle(dir, name string, source []byte, loader api.Loader, mount bool) ([]b
 			// from the unpacked vendor tree. Imports made inside those packages
 			// (importer outside our namespace) resolve normally.
 			b.OnResolve(api.OnResolveOptions{Filter: `.*`, Namespace: pluginNS}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
-				if args.Importer == "runtime" || allowedImports[args.Path] {
+				if allowedImports[args.Path] {
 					return api.OnResolveResult{}, nil
 				}
 				if strings.HasPrefix(args.Path, ".") || strings.HasPrefix(args.Path, "/") {
@@ -327,7 +336,7 @@ func bundle(dir, name string, source []byte, loader api.Loader, mount bool) ([]b
 // module path.
 func renameApp(msgs []api.Message, name string) []api.Message {
 	for i := range msgs {
-		if l := msgs[i].Location; l != nil && (l.File == "dropway:app" || l.Namespace == pluginNS && l.File == "app") {
+		if l := msgs[i].Location; l != nil && l.File == appModule {
 			l.File = name
 		}
 	}
@@ -358,13 +367,18 @@ var (
 
 // vendorSentinels are files whose absence means the unpacked tree was pruned:
 // the Tailwind build and each allowed package's manifest.
-var vendorSentinels = []string{
-	tailwindPath,
-	"node_modules/react/package.json",
-	"node_modules/react-dom/package.json",
-	"node_modules/lucide-react/package.json",
-	"node_modules/recharts/package.json",
-}
+var vendorSentinels = func() []string {
+	out := []string{tailwindPath}
+	seen := map[string]bool{}
+	for spec := range allowedImports {
+		pkg, _, _ := strings.Cut(spec, "/")
+		if !seen[pkg] {
+			seen[pkg] = true
+			out = append(out, "node_modules/"+pkg+"/package.json")
+		}
+	}
+	return out
+}()
 
 // vendorRoot returns a private directory holding the unpacked vendor archive.
 // Unpacking takes most of a build's time, so it happens once per process; a

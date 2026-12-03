@@ -185,14 +185,17 @@ func buildComponent(path string) (dir string, cleanup func(), err error) {
 		return "", nil, fmt.Errorf("deploy: %w", err)
 	}
 	cleanup = func() { _ = os.RemoveAll(dir) }
+	defer func() {
+		if err != nil {
+			cleanup()
+		}
+	}()
 	for _, f := range files {
 		p := filepath.Join(dir, filepath.FromSlash(f.Path))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			cleanup()
 			return "", nil, fmt.Errorf("deploy: %w", err)
 		}
 		if err := os.WriteFile(p, f.Data, 0o644); err != nil {
-			cleanup()
 			return "", nil, fmt.Errorf("deploy: %w", err)
 		}
 	}

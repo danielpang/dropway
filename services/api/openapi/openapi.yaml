@@ -775,7 +775,7 @@ paths:
                 properties:
                   files:
                     type: array
-                    items: { $ref: "#/components/schemas/BuiltFile" }
+                    items: { $ref: "#/components/schemas/SiteFilePayload" }
         "400":
           description: >
             Malformed request, or the component failed to build (error
@@ -4178,15 +4178,6 @@ components:
           type: string
           description: Content hash (lowercase hex). The server derives the R2 key from org + this.
         size: { type: integer, format: int64 }
-        content_type: { type: string }
-
-    BuiltFile:
-      type: object
-      description: One file of a site produced by a build, ready to deploy at path.
-      required: [path, content, content_type]
-      properties:
-        path: { type: string, description: Site-relative path, e.g. index.html or assets/app-1a2b3c4d5e6f.js. }
-        content: { type: string, description: The file's UTF-8 text. }
         content_type: { type: string }
 
     Skill:

@@ -31,6 +31,7 @@ func New(verifier middleware.Verifier, api *handlers.API, baseLogger *slog.Logge
 	}
 	r := chi.NewRouter()
 	reviewReads := handlers.ReviewReadLimiter()
+	jsxBuilds := handlers.JSXBuildLimiter()
 	guestLimits := handlers.GuestAccessLimiter()
 
 	// Baseline middleware: SANITIZE the inbound X-Request-Id (drop a forgeable value
@@ -182,7 +183,7 @@ func New(verifier middleware.Verifier, api *handlers.API, baseLogger *slog.Logge
 
 			// Compile a single .jsx/.tsx component into site files (dashboard
 			// single-file deploys). Stateless: the caller then deploys the files.
-			r.Post("/{id}/builds/jsx", api.BuildJSX)
+			r.With(jsxBuilds).Post("/{id}/builds/jsx", api.BuildJSX)
 			r.Post("/{id}/deployments/prepare", api.PrepareDeployment)
 			r.Post("/{id}/deployments", api.FinalizeDeployment)
 			r.Post("/{id}/publish", api.Publish)
