@@ -39,6 +39,8 @@ const EXT_CONTENT_TYPE: Record<string, string> = {
   wasm: "application/wasm",
   webmanifest: "application/manifest+json",
   txt: "text/plain; charset=utf-8",
+  jsx: "text/plain; charset=utf-8",
+  tsx: "text/plain; charset=utf-8",
   xml: "application/xml",
   ico: "image/x-icon",
   png: "image/png",
@@ -63,6 +65,22 @@ export function contentTypeFor(path: string, fallback?: string): string {
   const dot = path.lastIndexOf(".");
   const ext = dot >= 0 ? path.slice(dot + 1).toLowerCase() : "";
   return EXT_CONTENT_TYPE[ext] ?? (fallback || "application/octet-stream");
+}
+
+// ---- Single-component deploys ----------------------------------------------
+
+/**
+ * The source size the API's single-file build accepts (internal/jsxbuild
+ * MaxSourceBytes). Checked here too so an oversized drop fails before upload.
+ */
+export const MAX_COMPONENT_BYTES = 512 * 1024;
+
+/**
+ * True when a drop is one React component file (.jsx/.tsx) to compile into a
+ * site, rather than a folder of static files to deploy as is.
+ */
+export function isComponentDrop(files: DroppedFile[]): boolean {
+  return files.length === 1 && /\.(jsx|tsx)$/i.test(files[0]?.path ?? "");
 }
 
 // ---- Hashing + digest -----------------------------------------------------

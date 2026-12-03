@@ -5,6 +5,7 @@ import {
   AlertCircle,
   CheckCircle2,
   ExternalLink,
+  FileCode2,
   FolderUp,
   Loader2,
   UploadCloud,
@@ -15,7 +16,9 @@ import { Progress } from "@/components/ui/progress";
 import {
   collectDataTransferItems,
   collectInputFiles,
+  deployComponent,
   deployFolder,
+  isComponentDrop,
   type DeployProgress,
   type DroppedFile,
 } from "@/lib/deploy";
@@ -48,6 +51,8 @@ function hasRootIndex(files: DroppedFile[]): boolean {
  */
 function overallPercent(p: DeployProgress): number {
   switch (p.phase) {
+    case "building":
+      return 2;
     case "hashing":
       return p.total ? (p.done / p.total) * 40 : 0;
     case "preparing":
@@ -63,6 +68,8 @@ function overallPercent(p: DeployProgress): number {
 
 function phaseLabel(p: DeployProgress): string {
   switch (p.phase) {
+    case "building":
+      return `Building ${p.name}…`;
     case "hashing":
       return `Hashing files… ${p.done}/${p.total}`;
     case "preparing":
@@ -83,6 +90,9 @@ function phaseLabel(p: DeployProgress): string {
  * (or pick one) and it goes live: the browser hashes every file, uploads only the
  * blobs the server doesn't already have directly to object storage, then finalizes
  * + publishes. Same backend contract as `dropway deploy`, authed by your session.
+ *
+ * A single .jsx/.tsx file is compiled into a site by the API first (see
+ * deployComponent), then deploys the same way.
  */
 export function DeployDropzone({
   siteId,
@@ -95,6 +105,7 @@ export function DeployDropzone({
   onDeployed?: () => void;
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const componentInputRef = React.useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = React.useState(false);
   const [state, setState] = React.useState<State>({ status: "idle" });
   const onDeployedRef = React.useRef(onDeployed);
@@ -114,19 +125,19 @@ export function DeployDropzone({
 
   const runDeploy = React.useCallback(
     async (files: DroppedFile[]) => {
+      const component = isComponentDrop(files) ? files[0] : undefined;
       setState({
         status: "working",
-        progress: { phase: "hashing", done: 0, total: files.length },
+        progress: component
+          ? { phase: "building", name: component.path }
+          : { phase: "hashing", done: 0, total: files.length },
         fileCount: files.length,
       });
-      const outcome = await deployFolder({
-        siteId,
-        files,
-        onProgress: (progress) =>
-          setState((s) =>
-            s.status === "working" ? { ...s, progress } : s,
-          ),
-      });
+      const onProgress = (progress: DeployProgress) =>
+        setState((s) => (s.status === "working" ? { ...s, progress } : s));
+      const outcome = component
+        ? await deployComponent({ siteId, file: component, onProgress })
+        : await deployFolder({ siteId, files, onProgress });
       if (outcome.ok) {
         // No router.refresh() here: the publish server action already
         // revalidates this page, so its response carries the fresh tree (Live
@@ -154,8 +165,9 @@ export function DeployDropzone({
       }
       // Warn (but don't block) when there's no root index.html: the site root
       // shows a file listing instead of a rendered page. Catch it BEFORE
-      // hashing/uploading so the fix is a quick re-drop.
-      if (!hasRootIndex(files)) {
+      // hashing/uploading so the fix is a quick re-drop. A lone component
+      // needs no index.html: the build generates one.
+      if (!hasRootIndex(files) && !isComponentDrop(files)) {
         setState({ status: "confirm", files });
         return;
       }
@@ -182,6 +194,10 @@ export function DeployDropzone({
 
   function openPicker() {
     if (!working) inputRef.current?.click();
+  }
+
+  function openComponentPicker() {
+    if (!working) componentInputRef.current?.click();
   }
 
   // ---- result states ----
@@ -225,7 +241,9 @@ export function DeployDropzone({
           <AlertCircle className="mt-0.5 size-5 shrink-0 text-destructive" aria-hidden />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-foreground">Deploy failed</p>
-            <p className="mt-1 text-sm text-muted-foreground">{state.message}</p>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm text-muted-foreground">
+              {state.message}
+            </p>
           </div>
           <Button
             variant="outline"
@@ -330,13 +348,22 @@ export function DeployDropzone({
               <p className="text-xs text-muted-foreground">
                 Static files only. Make sure there&rsquo;s an{" "}
                 <code className="font-mono">index.html</code> at the folder root.
+                Or drop a single React component (
+                <code className="font-mono">.jsx</code> or{" "}
+                <code className="font-mono">.tsx</code>) and we&rsquo;ll build it.
                 {isLive ? " This replaces the live version instantly." : ""}
               </p>
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); openPicker(); }}>
-              <FolderUp aria-hidden />
-              Choose folder
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); openPicker(); }}>
+                <FolderUp aria-hidden />
+                Choose folder
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); openComponentPicker(); }}>
+                <FileCode2 aria-hidden />
+                Choose .jsx file
+              </Button>
+            </div>
           </>
         )}
       </div>
@@ -347,7 +374,18 @@ export function DeployDropzone({
         multiple
         className="hidden"
         onChange={onInputChange}
+        data-testid="deploy-folder-input"
         // a11y: the drop surface above is the labelled control; this is its picker.
+        tabIndex={-1}
+        aria-hidden
+      />
+      <input
+        ref={componentInputRef}
+        type="file"
+        accept=".jsx,.tsx"
+        className="hidden"
+        onChange={onInputChange}
+        data-testid="deploy-component-input"
         tabIndex={-1}
         aria-hidden
       />

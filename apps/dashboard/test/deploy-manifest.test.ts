@@ -4,6 +4,7 @@ import {
   buildManifest,
   computeDigest,
   contentTypeFor,
+  isComponentDrop,
   type DroppedFile,
 } from "@/lib/deploy-manifest";
 
@@ -67,5 +68,24 @@ describe("deploy manifest (parity with Go internal/manifest.Digest)", () => {
     expect(contentTypeFor("app.js")).toBe("text/javascript; charset=utf-8");
     expect(contentTypeFor("x.unknownext", "image/png")).toBe("image/png");
     expect(contentTypeFor("noext")).toBe("application/octet-stream");
+  });
+});
+
+describe("single-component drops", () => {
+  it("treats one .jsx or .tsx file as a component to build", () => {
+    expect(isComponentDrop([dropped("App.jsx", "x")])).toBe(true);
+    expect(isComponentDrop([dropped("Chart.TSX", "x")])).toBe(true);
+  });
+
+  it("deploys anything else as a folder", () => {
+    expect(isComponentDrop([dropped("index.html", "x")])).toBe(false);
+    expect(isComponentDrop([dropped("App.js", "x")])).toBe(false);
+    expect(isComponentDrop([dropped("App.jsx", "x"), dropped("logo.png", "y")])).toBe(false);
+    expect(isComponentDrop([])).toBe(false);
+  });
+
+  it("serves the kept component source as readable text", () => {
+    expect(contentTypeFor("App.jsx")).toBe("text/plain; charset=utf-8");
+    expect(contentTypeFor("Chart.tsx")).toBe("text/plain; charset=utf-8");
   });
 });

@@ -648,6 +648,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sites/{id}/builds/jsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compile a single React component file into static site files
+         * @description Compiles one .jsx or .tsx file into the files of a static site: index.html, a bundled and minified app script, the Tailwind browser build, and the source file itself. The component may import react, react-dom, lucide-react and recharts (pinned and bundled; nothing loads from a CDN). Its default export is rendered into the page. Nothing is stored: deploy the returned files with prepare, upload and finalize as usual. Requires permission to deploy to the site, and is rate limited per user.
+         */
+        post: operations["buildJsx"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sites/{id}/deployments/prepare": {
         parameters: {
             query?: never;
@@ -3992,6 +4012,59 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    buildJsx: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description app.sites.id */
+                id: components["parameters"]["SiteID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The component's file name, ending in .jsx or .tsx (e.g. App.jsx). */
+                    filename: string;
+                    /** @description The component file's UTF-8 text (at most 512 KiB). */
+                    source: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The built site files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        files: components["schemas"]["SiteFilePayload"][];
+                    };
+                };
+            };
+            /** @description Malformed request, or the component failed to build (error "build_failed"; message holds the compiler errors, one per line, as file:line:column: text). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Build rate limit exceeded; retry after the Retry-After header */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     prepareDeployment: {

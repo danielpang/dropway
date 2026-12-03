@@ -9,12 +9,14 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/danielpang/dropway/cli/internal/api"
 	"github.com/danielpang/dropway/cli/internal/auth"
 	"github.com/danielpang/dropway/cli/internal/manifest"
+	"github.com/danielpang/dropway/internal/jsxbuild"
 	"github.com/danielpang/dropway/internal/slug"
 )
 
@@ -35,17 +37,33 @@ func newDeployCmd(clientFactory func(baseURL, token string) api.Client) *cobra.C
 	)
 
 	cmd := &cobra.Command{
-		Use:   "deploy <dir>",
-		Short: "Deploy a folder of static files to a live, access-controlled URL",
+		Use:   "deploy <dir | component.jsx>",
+		Short: "Deploy a folder of static files, or one React component, to a live, access-controlled URL",
 		Long: "Walk <dir>, compute a SHA-256 per file, and (with --send) run the full deploy:\n" +
 			"  prepare → upload only-changed blobs → finalize → publish → print the live URL.\n" +
+			"Given a single .jsx or .tsx file instead, compile it into a site first: its default\n" +
+			"export renders as the page, with react, react-dom, lucide-react, recharts and Tailwind\n" +
+			"available.\n" +
 			"Without --send it prints the plan (the manifest it would upload) with no network.\n" +
 			"For --send, sign in first with `dropway login` (or set " + tokenEnv + " for CI).\n" +
 			"Target a site with --site-id, or --new --site <slug>.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			dir := args[0]
+			target := args[0]
+			dir := target
 			out := cmd.OutOrStdout()
+
+			// 0. A single component file is compiled into a site in a temp dir,
+			// which then deploys like any folder.
+			if info, err := os.Stat(target); err == nil && !info.IsDir() && jsxbuild.IsSource(target) {
+				built, cleanup, err := buildComponent(target)
+				if err != nil {
+					return err
+				}
+				defer cleanup()
+				fmt.Fprintf(out, "Built %s into a static site\n", filepath.Base(target))
+				dir = built
+			}
 
 			// 1. Build the manifest (local, no network).
 			m, err := manifest.Build(dir)
@@ -53,19 +71,19 @@ func newDeployCmd(clientFactory func(baseURL, token string) api.Client) *cobra.C
 				return err
 			}
 			if len(m.Files) == 0 {
-				return fmt.Errorf("deploy: %q contains no files to deploy", dir)
+				return fmt.Errorf("deploy: %q contains no files to deploy", target)
 			}
 			files := api.ManifestFromBuild(m)
 
-			fmt.Fprintf(out, "Deploying %q\n  %s\n\n", dir, m.Summary())
+			fmt.Fprintf(out, "Deploying %q\n  %s\n\n", target, m.Summary())
 
 			// 2. Without --send, print the plan and stop (a dry run by design).
 			if !send {
 				printPlan(out, files)
 				fmt.Fprintln(out, "\nThis was a dry run — nothing was uploaded and no site was created.")
 				fmt.Fprintln(out, "To deploy for real, sign in once with `dropway login`, then re-run with --send:")
-				fmt.Fprintf(out, "  dropway deploy %q --new --site <slug> --send   # create a new site\n", dir)
-				fmt.Fprintf(out, "  dropway deploy %q --site-id <id> --send        # deploy to an existing site\n", dir)
+				fmt.Fprintf(out, "  dropway deploy %q --new --site <slug> --send   # create a new site\n", target)
+				fmt.Fprintf(out, "  dropway deploy %q --site-id <id> --send        # deploy to an existing site\n", target)
 				return nil
 			}
 
@@ -147,6 +165,41 @@ func newDeployCmd(clientFactory func(baseURL, token string) api.Client) *cobra.C
 	cmd.Flags().StringVar(&baseURL, "api", defaultAPIBase(), "Dropway API base URL")
 	cmd.Flags().BoolVar(&send, "send", false, "actually run the deploy (sign in first with `dropway login`)")
 	return cmd
+}
+
+// buildComponent compiles one .jsx/.tsx file with internal/jsxbuild and writes
+// the resulting site into a temp dir. cleanup removes it (and the compiler's
+// unpacked packages).
+func buildComponent(path string) (dir string, cleanup func(), err error) {
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return "", nil, fmt.Errorf("deploy: %w", err)
+	}
+	files, err := jsxbuild.Build(filepath.Base(path), src)
+	jsxbuild.Cleanup()
+	if err != nil {
+		return "", nil, fmt.Errorf("deploy: build %s:\n%w", filepath.Base(path), err)
+	}
+	dir, err = os.MkdirTemp("", "dropway-deploy-")
+	if err != nil {
+		return "", nil, fmt.Errorf("deploy: %w", err)
+	}
+	cleanup = func() { _ = os.RemoveAll(dir) }
+	defer func() {
+		if err != nil {
+			cleanup()
+		}
+	}()
+	for _, f := range files {
+		p := filepath.Join(dir, filepath.FromSlash(f.Path))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return "", nil, fmt.Errorf("deploy: %w", err)
+		}
+		if err := os.WriteFile(p, f.Data, 0o644); err != nil {
+			return "", nil, fmt.Errorf("deploy: %w", err)
+		}
+	}
+	return dir, cleanup, nil
 }
 
 // printPlan writes the manifest the deploy would upload (the dry-run output).

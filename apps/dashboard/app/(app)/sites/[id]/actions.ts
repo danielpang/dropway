@@ -10,6 +10,7 @@ import {
   type QuotaExceeded,
   type SiteComment,
   type SiteDownload,
+  type SiteFilePayload,
   type Version,
 } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/action-errors";
@@ -156,6 +157,39 @@ function deployErrorMessage(err: unknown, fallback: string): string {
     );
   }
   return "Could not reach the API. Try again.";
+}
+
+export type BuildJsxActionResult =
+  | { ok: true; files: SiteFilePayload[] }
+  | { ok: false; message: string };
+
+/**
+ * Compile a dropped React component (POST /v1/sites/{id}/builds/jsx) into site
+ * files the browser then deploys like a folder. A component error comes back as
+ * the compiler's own messages (file:line:column: text), which name the fix.
+ */
+export async function buildJsxAction(input: {
+  siteId: string;
+  filename: string;
+  source: string;
+}): Promise<BuildJsxActionResult> {
+  try {
+    const res = await api.buildJsx(input.siteId, {
+      filename: input.filename,
+      source: input.source,
+    });
+    return { ok: true, files: res.files ?? [] };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 429) {
+      return { ok: false, message: "Too many builds in a short time. Wait a minute and try again." };
+    }
+    return {
+      ok: false,
+      message: apiErrorMessage(err, "Could not build the component. Try again.", {
+        403: "You don't have permission to deploy to this site.",
+      }),
+    };
+  }
 }
 
 export type PrepareDeployActionResult =
