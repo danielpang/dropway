@@ -34,9 +34,17 @@ async function signUpWithSite(page: Page, stamp: number): Promise<string> {
   await page.locator("#email").fill(`e2e-jsx-${stamp}@example.com`);
   await page.locator("#password").fill("e2e-password-123");
   await page.locator("#agree-terms").check();
-  await page.getByRole("button", { name: "Sign up with email" }).click();
-
-  await page.waitForURL(/\/onboarding/, { timeout: 30_000 });
+  // The stack runs auth's production rate limit (a few sign-ups per 10 seconds
+  // per IP), and this spec signs up once per test: wait it out and resubmit.
+  const submit = page.getByRole("button", { name: "Sign up with email" });
+  await submit.click();
+  await expect(async () => {
+    if (await page.getByText("Too many requests").isVisible()) {
+      await page.waitForTimeout(5_000);
+      await submit.click();
+    }
+    await page.waitForURL(/\/onboarding/, { timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
   await page.locator("#org-name").fill(`JSX Org ${stamp}`);
   await page.getByRole("button", { name: "Create organization" }).click();
   await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
@@ -165,17 +173,9 @@ test("a component using shadcn/ui and lodash renders live", async ({ page, brows
   expect(errors).toEqual([]);
 });
 
-test("a Mermaid diagram is drawn live", async ({ page, browser }) => {
-  const diagram = "graph TD\n  A[Plan] --> B{Ready?}\n  B -->|yes| C[Ship]\n";
-  const { liveUrl, visitor, errors } = await deployLive(page, browser, "flow.mmd", diagram);
-  await visitor.goto(liveUrl);
-  await expect(visitor.locator("pre.mermaid svg")).toBeVisible({ timeout: 30_000 });
-  await expect(visitor.locator("pre.mermaid svg")).toContainText("Ship");
-  expect(errors).toEqual([]);
-});
-
-test("a lone .html, .md or .csv file becomes the page", async ({ page, browser }) => {
-  const { liveUrl, visitor } = await deployLive(
+// One site, redeployed: each sign-up counts against the auth rate limit.
+test("a Mermaid diagram, or a lone .html, .md or .csv file, becomes the page", async ({ page, browser }) => {
+  const { liveUrl, visitor, errors } = await deployLive(
     page,
     browser,
     "report.html",
@@ -184,17 +184,30 @@ test("a lone .html, .md or .csv file becomes the page", async ({ page, browser }
   await visitor.goto(liveUrl);
   await expect(visitor.getByRole("heading", { name: "Quarterly report" })).toBeVisible();
 
-  // Each redeploy replaces the site; poll the root until the new version shows.
-  await chooseFile(page, "notes.md", "# Meeting notes\n\n- one\n- two\n");
-  await expect(async () => {
-    await visitor.goto(liveUrl);
-    await expect(visitor.getByRole("heading", { name: "Meeting notes" })).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 90_000 });
+  // Each redeploy replaces the site. Public HTML may be cached for a minute, so
+  // poll the root with a fresh query until the new version shows.
+  const redeploy = async (name: string, content: string, shows: () => Promise<void>) => {
+    await page.getByRole("button", { name: "Deploy again" }).click();
+    await chooseFile(page, name, content);
+    await expect(page.getByText("Deployed and live.")).toBeVisible({ timeout: 90_000 });
+    await expect(async () => {
+      await visitor.goto(`${liveUrl}?v=${Date.now()}`);
+      await shows();
+    }).toPass({ timeout: 30_000 });
+  };
 
-  await chooseFile(page, "people.csv", "name,city\nAda,London\nGrace,Arlington\n");
-  await expect(async () => {
-    await visitor.goto(liveUrl);
-    await expect(visitor.getByRole("columnheader", { name: "city" })).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 90_000 });
+  await redeploy("notes.md", "# Meeting notes\n\n- one\n- two\n", () =>
+    expect(visitor.getByRole("heading", { name: "Meeting notes" })).toBeVisible({ timeout: 1_000 }),
+  );
+  await redeploy("people.csv", "name,city\nAda,London\nGrace,Arlington\n", () =>
+    expect(visitor.getByRole("columnheader", { name: "city" })).toBeVisible({ timeout: 1_000 }),
+  );
   await expect(visitor.getByRole("cell", { name: "Grace" })).toBeVisible();
+
+  // A diagram is built into index.html + Mermaid, then drawn.
+  await redeploy("flow.mmd", "graph TD\n  A[Plan] --> B{Ready?}\n  B -->|yes| C[Ship]\n", () =>
+    expect(visitor.locator("pre.mermaid svg")).toBeVisible({ timeout: 10_000 }),
+  );
+  await expect(visitor.locator("pre.mermaid svg")).toContainText("Ship");
+  expect(errors).toEqual([]);
 });

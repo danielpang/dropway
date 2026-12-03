@@ -41,6 +41,7 @@ const EXT_CONTENT_TYPE: Record<string, string> = {
   txt: "text/plain; charset=utf-8",
   jsx: "text/plain; charset=utf-8",
   tsx: "text/plain; charset=utf-8",
+  mmd: "text/plain; charset=utf-8",
   xml: "application/xml",
   ico: "image/x-icon",
   png: "image/png",

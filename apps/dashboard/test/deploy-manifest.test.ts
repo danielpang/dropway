@@ -108,5 +108,6 @@ describe("single-component drops", () => {
   it("serves the kept component source as readable text", () => {
     expect(contentTypeFor("App.jsx")).toBe("text/plain; charset=utf-8");
     expect(contentTypeFor("Chart.tsx")).toBe("text/plain; charset=utf-8");
+    expect(contentTypeFor("flow.mmd")).toBe("text/plain; charset=utf-8");
   });
 });

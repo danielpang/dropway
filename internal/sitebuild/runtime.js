@@ -1,4 +1,4 @@
-// Bundled ahead of the component by internal/jsxbuild. It runs before the
+// Bundled ahead of the component by internal/sitebuild. It runs before the
 // component's module code, so an error thrown while the module loads, or while
 // React renders, shows on the page instead of leaving it blank.
 import { createElement } from "react";
