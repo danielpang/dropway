@@ -11,9 +11,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/danielpang/dropway/internal/jsxbuild"
 	"github.com/danielpang/dropway/internal/middleware"
 	"github.com/danielpang/dropway/internal/quota"
+	"github.com/danielpang/dropway/internal/sitebuild"
 	"github.com/danielpang/dropway/services/api/internal/store"
 )
 
@@ -22,7 +22,7 @@ func jsxBuildRouter(t *testing.T, a *API, userID, role string) http.Handler {
 }
 
 func jsxBuildRouterWith(t *testing.T, a *API, userID, role string, limiter *rateLimiter) http.Handler {
-	t.Cleanup(jsxbuild.Cleanup) // remove the unpacked vendor dir the build leaves for reuse
+	t.Cleanup(sitebuild.Cleanup) // remove the unpacked vendor dir the build leaves for reuse
 	r := chi.NewRouter()
 	r.Use(middleware.Auth(fakeVerifier{claims: claims(userID, "org_1", role)}))
 	r.With(jsxBuildLimiter(limiter)).Post("/v1/sites/{id}/builds/jsx", a.BuildJSX)
@@ -66,7 +66,7 @@ func TestBuildJSX_ReturnsSiteFiles(t *testing.T) {
 func TestBuildJSX_ComponentErrorIs400(t *testing.T) {
 	h := jsxBuildRouter(t, newJSXBuildAPI(false), "owner_1", "member")
 	rr := do(t, h, http.MethodPost, "/v1/sites/s1/builds/jsx",
-		jsxBuildBody("App.jsx", "import x from \"lodash\";\nexport default () => <p>{x}</p>;\n"))
+		jsxBuildBody("App.jsx", "import x from \"left-pad\";\nexport default () => <p>{x}</p>;\n"))
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
 	}

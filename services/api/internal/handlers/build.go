@@ -11,7 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/danielpang/dropway/internal/httpx"
-	"github.com/danielpang/dropway/internal/jsxbuild"
+	"github.com/danielpang/dropway/internal/sitebuild"
 )
 
 // ---------------------------------------------------------------------------
@@ -20,8 +20,8 @@ import (
 
 // JSXBuildLimiter caps builds per user: a build costs up to a CPU-second and
 // stores nothing, so it is the cheapest way to load the API. 30 a minute (burst
-// 10) is far above a person deploying, and an agent iterating on a component.
-// internal/jsxbuild separately caps how many builds run at once.
+// 10) is far above a person deploying, and an agent iterating on a file.
+// internal/sitebuild separately caps how many builds run at once.
 func JSXBuildLimiter() func(http.Handler) http.Handler {
 	return jsxBuildLimiter(newRateLimiter(30, 10, 10*time.Minute))
 }
@@ -41,9 +41,10 @@ func jsxBuildLimiter(limiter *rateLimiter) func(http.Handler) http.Handler {
 }
 
 type jsxBuildRequest struct {
-	// Filename is the uploaded component's name, e.g. "App.jsx" or "chart.tsx".
+	// Filename is the uploaded file's name, e.g. "App.jsx", "chart.tsx" or
+	// "flow.mmd".
 	Filename string `json:"filename"`
-	// Source is the component file's text.
+	// Source is the file's text.
 	Source string `json:"source"`
 }
 
@@ -51,10 +52,11 @@ type jsxBuildResponse struct {
 	Files []siteFilePayload `json:"files"`
 }
 
-// BuildJSX compiles one React component file into the files of a static site
-// (index.html, the bundled app, Tailwind and the source). It stores nothing: the
+// BuildJSX builds one React component or Mermaid diagram file into the files of
+// a static site (see internal/sitebuild.Build). The path and name predate
+// diagrams and stay for compatibility. It stores nothing: the
 // caller deploys the returned files through prepare → upload → finalize like any
-// other deploy. The CLI and MCP server run the same compiler (internal/jsxbuild)
+// other deploy. The CLI and MCP server run the same compiler (internal/sitebuild)
 // in-process; this endpoint exists for the dashboard, which cannot.
 //
 // It is site-scoped and runs the same guards as a deploy, so only someone who
@@ -87,8 +89,8 @@ func (a *API) BuildJSX(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	files, err := jsxbuild.Build(req.Filename, []byte(req.Source))
-	var buildErr *jsxbuild.Error
+	files, err := sitebuild.Build(req.Filename, []byte(req.Source))
+	var buildErr *sitebuild.Error
 	if errors.As(err, &buildErr) {
 		httpx.WriteJSON(w, http.StatusBadRequest, httpx.ErrorBody{Error: "build_failed", Message: buildErr.Error()})
 		return

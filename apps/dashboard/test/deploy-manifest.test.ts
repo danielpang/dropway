@@ -5,6 +5,7 @@ import {
   computeDigest,
   contentTypeFor,
   isComponentDrop,
+  isLonePageDrop,
   type DroppedFile,
 } from "@/lib/deploy-manifest";
 
@@ -75,6 +76,7 @@ describe("single-component drops", () => {
   it("treats one .jsx or .tsx file as a component to build", () => {
     expect(isComponentDrop([dropped("App.jsx", "x")])).toBe(true);
     expect(isComponentDrop([dropped("Chart.TSX", "x")])).toBe(true);
+    expect(isComponentDrop([dropped("flow.mmd", "x")])).toBe(true);
   });
 
   it("deploys anything else as a folder", () => {
@@ -82,6 +84,16 @@ describe("single-component drops", () => {
     expect(isComponentDrop([dropped("App.js", "x")])).toBe(false);
     expect(isComponentDrop([dropped("App.jsx", "x"), dropped("logo.png", "y")])).toBe(false);
     expect(isComponentDrop([])).toBe(false);
+  });
+
+  it("recognises a lone page the server shows at the root", () => {
+    for (const name of ["report.html", "Page.HTM", "notes.md", "doc.mdx", "data.csv", "data.tsv"]) {
+      expect(isLonePageDrop([dropped(name, "x")])).toBe(true);
+    }
+    expect(isLonePageDrop([dropped("logo.png", "x")])).toBe(false);
+    expect(isLonePageDrop([dropped("App.jsx", "x")])).toBe(false);
+    expect(isLonePageDrop([dropped("a.md", "x"), dropped("b.md", "y")])).toBe(false);
+    expect(isLonePageDrop([])).toBe(false);
   });
 
   it("serves the kept component source as readable text", () => {
