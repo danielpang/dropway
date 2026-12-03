@@ -70,6 +70,15 @@ describe("deploy manifest (parity with Go internal/manifest.Digest)", () => {
     expect(contentTypeFor("x.unknownext", "image/png")).toBe("image/png");
     expect(contentTypeFor("noext")).toBe("application/octet-stream");
   });
+
+  it("types data and docs files the same as the Go and SDK tables", () => {
+    expect(contentTypeFor("data.csv")).toBe("text/csv; charset=utf-8");
+    expect(contentTypeFor("DATA.CSV")).toBe("text/csv; charset=utf-8");
+    expect(contentTypeFor("table.tsv")).toBe("text/tab-separated-values; charset=utf-8");
+    expect(contentTypeFor("README.md")).toBe("text/markdown; charset=utf-8");
+    expect(contentTypeFor("config.yaml")).toBe("text/yaml; charset=utf-8");
+    expect(contentTypeFor("ci/workflow.yml")).toBe("text/yaml; charset=utf-8");
+  });
 });
 
 describe("single-component drops", () => {

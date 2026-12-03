@@ -57,6 +57,17 @@ describe("contentTypeForPath", () => {
     expect(contentTypeForPath("App.jsx")).toBe("text/plain; charset=utf-8");
     expect(contentTypeForPath("Chart.tsx")).toBe("text/plain; charset=utf-8");
   });
+
+  it("types data and docs files the same as the Go and dashboard tables", () => {
+    expect(contentTypeForPath("data.csv")).toBe("text/csv; charset=utf-8");
+    expect(contentTypeForPath("DATA.CSV")).toBe("text/csv; charset=utf-8");
+    expect(contentTypeForPath("table.tsv")).toBe(
+      "text/tab-separated-values; charset=utf-8",
+    );
+    expect(contentTypeForPath("README.md")).toBe("text/markdown; charset=utf-8");
+    expect(contentTypeForPath("config.yaml")).toBe("text/yaml; charset=utf-8");
+    expect(contentTypeForPath("ci/workflow.yml")).toBe("text/yaml; charset=utf-8");
+  });
 });
 
 describe("normalizePath", () => {

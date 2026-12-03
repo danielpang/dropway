@@ -43,3 +43,20 @@ func TestForPath_PinnedDeterministic(t *testing.T) {
 		t.Errorf("css = %q", got)
 	}
 }
+
+// Data/docs types match the dashboard and SDK tables exactly.
+func TestForPath_DataAndDocs(t *testing.T) {
+	cases := map[string]string{
+		"data.csv":        "text/csv; charset=utf-8",
+		"DATA.CSV":        "text/csv; charset=utf-8",
+		"table.tsv":       "text/tab-separated-values; charset=utf-8",
+		"README.md":       "text/markdown; charset=utf-8",
+		"config.yaml":     "text/yaml; charset=utf-8",
+		"ci/workflow.yml": "text/yaml; charset=utf-8",
+	}
+	for path, want := range cases {
+		if got := ForPath(path); got != want {
+			t.Errorf("ForPath(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
