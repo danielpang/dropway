@@ -36,9 +36,11 @@ control as first-class features.
 ## What you get
 
 - **Drag-and-drop to deploy**: folder to live URL. No pipeline, no config. Pre-built static output just works.
-- **Single-file React**: drop one `.jsx` or `.tsx` component and it is compiled into a page,
-  with React, lucide-react, recharts and Tailwind available. See
-  [docs/single-file-react.md](docs/single-file-react.md).
+- **Single-file deploys**: drop one file and get a page. A `.jsx`/`.tsx` React component
+  is compiled (with Tailwind, shadcn/ui, recharts, d3, three and more available), a
+  `.mmd` Mermaid diagram is drawn, and a lone `.html`, `.md`, `.csv` or `.tsv` file
+  becomes the page. See
+  [docs/single-file-deploys.md](docs/single-file-deploys.md).
 - **Four sharing tiers, per site**: public, password-protected, specific
   people (email allowlist), or anyone in your org. Default-deny; you opt in.
 - **Multi-tenant orgs**: teams, roles (owner/admin/member), and an org-wide policy

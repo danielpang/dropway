@@ -67,9 +67,10 @@ const BY_EXT: Record<string, string> = {
   ".wasm": "application/wasm",
   ".webmanifest": "application/manifest+json",
   ".txt": "text/plain; charset=utf-8",
-  // Component source kept next to a single-file build (internal/jsxbuild).
+  // Source kept next to a single-file build (internal/sitebuild).
   ".jsx": "text/plain; charset=utf-8",
   ".tsx": "text/plain; charset=utf-8",
+  ".mmd": "text/plain; charset=utf-8",
   ".xml": "application/xml",
   ".ico": "image/x-icon",
   ".png": "image/png",
@@ -88,6 +89,12 @@ const BY_EXT: Record<string, string> = {
   ".webm": "video/webm",
   ".mp3": "audio/mpeg",
   ".wav": "audio/wav",
+  // Data and docs files (the serving paths render .csv/.tsv and .md as viewers).
+  ".csv": "text/csv; charset=utf-8",
+  ".tsv": "text/tab-separated-values; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+  ".yaml": "text/yaml; charset=utf-8",
+  ".yml": "text/yaml; charset=utf-8",
 };
 
 /**

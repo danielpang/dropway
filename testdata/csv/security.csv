@@ -1,0 +1,3 @@
+<script>alert(1)</script>,"a&b",it's
+"<img src=x onerror=alert(1)>","""quoted""",</td></tr></table><b>x
+javascript:alert(1),&amp;,<!-- c -->

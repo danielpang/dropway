@@ -41,6 +41,7 @@ const EXT_CONTENT_TYPE: Record<string, string> = {
   txt: "text/plain; charset=utf-8",
   jsx: "text/plain; charset=utf-8",
   tsx: "text/plain; charset=utf-8",
+  mmd: "text/plain; charset=utf-8",
   xml: "application/xml",
   ico: "image/x-icon",
   png: "image/png",
@@ -59,6 +60,12 @@ const EXT_CONTENT_TYPE: Record<string, string> = {
   webm: "video/webm",
   mp3: "audio/mpeg",
   wav: "audio/wav",
+  // Data and docs files (the serving paths render .csv/.tsv and .md as viewers).
+  csv: "text/csv; charset=utf-8",
+  tsv: "text/tab-separated-values; charset=utf-8",
+  md: "text/markdown; charset=utf-8",
+  yaml: "text/yaml; charset=utf-8",
+  yml: "text/yaml; charset=utf-8",
 };
 
 export function contentTypeFor(path: string, fallback?: string): string {
@@ -67,20 +74,30 @@ export function contentTypeFor(path: string, fallback?: string): string {
   return EXT_CONTENT_TYPE[ext] ?? (fallback || "application/octet-stream");
 }
 
-// ---- Single-component deploys ----------------------------------------------
+// ---- Single-file deploys --------------------------------------------------
 
 /**
- * The source size the API's single-file build accepts (internal/jsxbuild
+ * The source size the API's single-file build accepts (internal/sitebuild
  * MaxSourceBytes). Checked here too so an oversized drop fails before upload.
  */
 export const MAX_COMPONENT_BYTES = 512 * 1024;
 
 /**
- * True when a drop is one React component file (.jsx/.tsx) to compile into a
- * site, rather than a folder of static files to deploy as is.
+ * True when a drop is one file the API builds into a site: a React component
+ * (.jsx/.tsx) or a Mermaid diagram (.mmd), rather than files to deploy as is.
+ * Mirrors internal/sitebuild IsSource.
  */
 export function isComponentDrop(files: DroppedFile[]): boolean {
-  return files.length === 1 && /\.(jsx|tsx)$/i.test(files[0]?.path ?? "");
+  return files.length === 1 && /\.(jsx|tsx|mmd)$/i.test(files[0]?.path ?? "");
+}
+
+/**
+ * True when a drop is one file the content server shows at the site root as is:
+ * HTML, Markdown or CSV/TSV. Such a deploy needs no index.html. Mirrors the
+ * serve lonePage rule (services/serve and the serving Worker).
+ */
+export function isLonePageDrop(files: DroppedFile[]): boolean {
+  return files.length === 1 && /\.(html?|mdx?|csv|tsv)$/i.test(files[0]?.path ?? "");
 }
 
 // ---- Hashing + digest -----------------------------------------------------

@@ -19,6 +19,7 @@ import {
   deployComponent,
   deployFolder,
   isComponentDrop,
+  isLonePageDrop,
   type DeployProgress,
   type DroppedFile,
 } from "@/lib/deploy";
@@ -91,8 +92,10 @@ function phaseLabel(p: DeployProgress): string {
  * blobs the server doesn't already have directly to object storage, then finalizes
  * + publishes. Same backend contract as `dropway deploy`, authed by your session.
  *
- * A single .jsx/.tsx file is compiled into a site by the API first (see
- * deployComponent), then deploys the same way.
+ * A single .jsx/.tsx component or .mmd diagram is built into a site by the API
+ * first (see deployComponent), then deploys the same way. A single page-like file
+ * (.html, .md, .csv, .tsv) deploys as is: the server renders a lone file as the
+ * site root.
  */
 export function DeployDropzone({
   siteId,
@@ -105,7 +108,7 @@ export function DeployDropzone({
   onDeployed?: () => void;
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null);
-  const componentInputRef = React.useRef<HTMLInputElement>(null);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = React.useState(false);
   const [state, setState] = React.useState<State>({ status: "idle" });
   const onDeployedRef = React.useRef(onDeployed);
@@ -165,9 +168,10 @@ export function DeployDropzone({
       }
       // Warn (but don't block) when there's no root index.html: the site root
       // shows a file listing instead of a rendered page. Catch it BEFORE
-      // hashing/uploading so the fix is a quick re-drop. A lone component
-      // needs no index.html: the build generates one.
-      if (!hasRootIndex(files) && !isComponentDrop(files)) {
+      // hashing/uploading so the fix is a quick re-drop. A lone component or
+      // diagram needs no index.html (the build generates one), and neither does
+      // a lone page-like file (the server renders it at the root).
+      if (!hasRootIndex(files) && !isComponentDrop(files) && !isLonePageDrop(files)) {
         setState({ status: "confirm", files });
         return;
       }
@@ -196,8 +200,8 @@ export function DeployDropzone({
     if (!working) inputRef.current?.click();
   }
 
-  function openComponentPicker() {
-    if (!working) componentInputRef.current?.click();
+  function openFilePicker() {
+    if (!working) fileInputRef.current?.click();
   }
 
   // ---- result states ----
@@ -348,9 +352,13 @@ export function DeployDropzone({
               <p className="text-xs text-muted-foreground">
                 Static files only. Make sure there&rsquo;s an{" "}
                 <code className="font-mono">index.html</code> at the folder root.
-                Or drop a single React component (
-                <code className="font-mono">.jsx</code> or{" "}
-                <code className="font-mono">.tsx</code>) and we&rsquo;ll build it.
+                Or drop a single file: a React component (
+                <code className="font-mono">.jsx</code>,{" "}
+                <code className="font-mono">.tsx</code>) or Mermaid diagram (
+                <code className="font-mono">.mmd</code>) is built into a page, and an{" "}
+                <code className="font-mono">.html</code>,{" "}
+                <code className="font-mono">.md</code> or{" "}
+                <code className="font-mono">.csv</code> file becomes the page.
                 {isLive ? " This replaces the live version instantly." : ""}
               </p>
             </div>
@@ -359,9 +367,9 @@ export function DeployDropzone({
                 <FolderUp aria-hidden />
                 Choose folder
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); openComponentPicker(); }}>
+              <Button type="button" variant="outline" size="sm" onClick={(e) => { e.stopPropagation(); openFilePicker(); }}>
                 <FileCode2 aria-hidden />
-                Choose .jsx file
+                Choose a file
               </Button>
             </div>
           </>
@@ -380,12 +388,12 @@ export function DeployDropzone({
         aria-hidden
       />
       <input
-        ref={componentInputRef}
+        ref={fileInputRef}
         type="file"
-        accept=".jsx,.tsx"
+        accept=".jsx,.tsx,.mmd,.html,.htm,.md,.mdx,.csv,.tsv"
         className="hidden"
         onChange={onInputChange}
-        data-testid="deploy-component-input"
+        data-testid="deploy-file-input"
         tabIndex={-1}
         aria-hidden
       />

@@ -332,7 +332,7 @@ type deployFileIn struct {
 }
 type deploySiteIn struct {
 	Site    string         `json:"site" jsonschema:"the site slug (from list_sites or create_site)"`
-	Files   []deployFileIn `json:"files" jsonschema:"the files to publish; include an index.html for the site root, or send exactly one .jsx/.tsx React component to have it compiled into the site"`
+	Files   []deployFileIn `json:"files" jsonschema:"the files to publish; include an index.html for the site root, or send exactly one file: a .jsx/.tsx React component or .mmd Mermaid diagram is built into the site, and a lone .html, .md, .csv or .tsv file becomes the page"`
 	Publish *bool          `json:"publish,omitempty" jsonschema:"publish (go live) after upload; default true. false stages a version without going live"`
 }
 type deploySiteOut struct {
@@ -343,7 +343,7 @@ type deploySiteOut struct {
 	LiveURL       string `json:"live_url,omitempty"`
 	// Built names the component when a single .jsx/.tsx file was compiled into
 	// the deployed site (index.html + bundled assets + the source).
-	Built string `json:"built,omitempty" jsonschema:"the component file compiled into the site, when a single .jsx/.tsx file was deployed"`
+	Built string `json:"built,omitempty" jsonschema:"the file built into the site, when a single .jsx, .tsx or .mmd file was deployed"`
 }
 
 type listSkillsIn struct {
@@ -663,12 +663,15 @@ func (svc *Service) SetAccess(ctx context.Context, token, slug, mode, password s
 	return setAccessOut{Slug: slug, Mode: mode}, nil
 }
 
-// isComponentSource reports whether p names a React component deploy_site sends
-// to the API's build (internal/jsxbuild.IsSource; not imported, so the MCP binary
-// does not link the compiler).
+// isComponentSource reports whether p names a file deploy_site sends to the
+// API's build: a React component or a Mermaid diagram (internal/sitebuild.IsSource;
+// not imported, so the MCP binary does not link the compiler).
 func isComponentSource(p string) bool {
-	ext := strings.ToLower(path.Ext(p))
-	return ext == ".jsx" || ext == ".tsx"
+	switch strings.ToLower(path.Ext(p)) {
+	case ".jsx", ".tsx", ".mmd":
+		return true
+	}
+	return false
 }
 
 // DeploySite uploads files to a site and (by default) publishes them, via the Go
@@ -699,8 +702,8 @@ func (svc *Service) DeploySite(ctx context.Context, token, slug string, files []
 		df = append(df, apiclient.DeployFile{Path: f.Path, Data: data, ContentType: f.ContentType})
 	}
 
-	// A lone React component is compiled into a site (index.html + bundled
-	// assets) first, by the API's build endpoint: the build the CLI and dashboard
+	// A lone React component or Mermaid diagram is built into a site
+	// (index.html + bundled assets) first, by the API's build endpoint: the build the CLI and dashboard
 	// use, under the API's rate limit.
 	var built string
 	if len(df) == 1 && isComponentSource(df[0].Path) {
@@ -1377,7 +1380,7 @@ func Register(server *mcpsdk.Server, svc *Service) {
 	}, svc.setAccessHandler)
 	addTool(server, svc, &mcpsdk.Tool{
 		Name:        "deploy_site",
-		Description: "Upload files to a site and publish them (go live). Args: site (slug), files ([{path, text or base64, content_type?}]), publish (default true). Include an index.html for the site root. Or send exactly one .jsx/.tsx file to deploy a React component: it is compiled into the site and its default export renders as the page. A component may import only react, react-dom, lucide-react and recharts, and may use Tailwind classes. Returns the live URL.",
+		Description: "Upload files to a site and publish them (go live). Args: site (slug), files ([{path, text or base64, content_type?}]), publish (default true). Include an index.html for the site root. Or send exactly one file: a lone .html, .md, .csv or .tsv file becomes the page; a .mmd Mermaid diagram is drawn as the page; a .jsx/.tsx React component is compiled and its default export renders as the page. A component may use Tailwind classes and import react, react-dom, lucide-react, recharts, lodash, d3, three (and three/addons/controls/OrbitControls.js), mathjs, papaparse, chart.js, framer-motion, and shadcn/ui components from @/components/ui/<name> (button, card, dialog, tabs, select...) with cn from @/lib/utils. Returns the live URL.",
 		// Explicit schema so `files` is a plain array and `publish` a plain boolean
 		// (not "[null, …]" unions that some clients coerce to strings).
 		InputSchema: inputSchema[deploySiteIn](),

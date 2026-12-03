@@ -30,12 +30,13 @@ import {
   collectDataTransferItems,
   collectInputFiles,
   isComponentDrop,
+  isLonePageDrop,
   MAX_COMPONENT_BYTES,
   type DroppedFile,
 } from "@/lib/deploy-manifest";
 
 // Re-export the folder-collection helpers + type so the dropzone imports one module.
-export { collectDataTransferItems, collectInputFiles, isComponentDrop };
+export { collectDataTransferItems, collectInputFiles, isComponentDrop, isLonePageDrop };
 export type { DroppedFile };
 
 export type DeployProgress =
@@ -143,9 +144,9 @@ export async function deployFolder(opts: {
 }
 
 /**
- * Deploy one React component (.jsx/.tsx): the API compiles it into site files
- * (index.html, the bundled app, Tailwind, the source), then those deploy exactly
- * like a dropped folder. Never throws, same as deployFolder.
+ * Deploy one React component (.jsx/.tsx) or Mermaid diagram (.mmd): the API
+ * builds it into site files (index.html, the bundled assets, the source), then
+ * those deploy exactly like a dropped folder. Never throws, same as deployFolder.
  */
 export async function deployComponent(opts: {
   siteId: string;

@@ -30,13 +30,19 @@ import {
 } from "./route";
 import {
   type Manifest,
+  type ManifestEntry,
   NOT_FOUND_PATH,
   blobKey,
   manifestKey,
   parseManifest,
   resolveManifestEntry,
 } from "./manifest";
-import { embedResponseHeaders, publicResponseHeaders, securityHeaders } from "./http";
+import {
+  embedResponseHeaders,
+  isHtml,
+  publicResponseHeaders,
+  securityHeaders,
+} from "./http";
 import {
   EMBED_BADGE_BYTE_LENGTH,
   embedGatePlaceholder,
@@ -51,6 +57,7 @@ import {
   isMarkdownPath,
   renderMarkdownPage,
 } from "./markdown";
+import { isCsvPath, renderCsvPage } from "./csvview";
 import {
   CONTENT_CSP,
   applyHeaders,
@@ -1002,7 +1009,18 @@ async function resolveBlob(
     };
   }
 
-  const match = resolveManifestEntry(manifest, clean);
+  const hasCustom404 = manifest.files[NOT_FOUND_PATH] !== undefined;
+  let match = resolveManifestEntry(manifest, clean);
+  if (match === null && clean === "" && !hasCustom404) {
+    // The site root matched no index.html. When the whole deploy is ONE viewable
+    // file (a lone report.html, notes.md or data.csv upload), serve that file as
+    // the root page instead of a one-entry listing, so a lone upload becomes a
+    // page with no redeploy (or rename to index.html) needed. It flows through the
+    // normal path below: HTML is served as itself, and Markdown/CSV through their
+    // viewers with the same ?raw and size rules. Its own URL (/report.html) keeps
+    // resolving as before.
+    match = lonePage(manifest);
+  }
   if (match === null) {
     // No page matched. If the request targets a DIRECTORY that actually contains
     // files (e.g. an upload with no index.html, or any subfolder lacking one),
@@ -1015,7 +1033,7 @@ async function resolveBlob(
     // This keeps a real website's subdirectory misses (e.g. an SPA's /assets/)
     // serving its 404.html rather than a surprise file listing; the autoindex is
     // for plain file-dump uploads, which don't ship a 404.html.
-    if (manifest.files[NOT_FOUND_PATH] === undefined) {
+    if (!hasCustom404) {
       const listing = directoryListing(manifest, clean);
       if (listing !== null) return listing;
     }
@@ -1048,12 +1066,13 @@ async function resolveBlob(
     };
   }
 
-  // A Markdown upload (.md/.mdx) is rendered into a self-contained viewer page
-  // (formatted by default, with a raw toggle + copy button) instead of streaming
-  // its raw bytes — which a browser would show as plain text or download. The
-  // page is HTML, so it flows through the SAME banner/header/cache path as any
-  // served HTML document: servedPath is set to "index.html" (exactly as the
-  // autoindex does) so the short-TTL HTML cache policy + free-tier banner apply.
+  // A Markdown (.md/.mdx) or CSV/TSV (.csv/.tsv) upload is rendered into a
+  // self-contained viewer page (formatted Markdown, or a table, with a raw toggle
+  // + copy button) instead of streaming its raw bytes — which a browser would show
+  // as plain text or download. The page is HTML, so it flows through the SAME
+  // banner/header/cache path as any served HTML document: servedPath is set to
+  // "index.html" (exactly as the autoindex does) so the short-TTL HTML cache
+  // policy + free-tier banner apply.
   //
   // Two opt-OUTs of rendering, both serving the original bytes via the normal path
   // below:
@@ -1062,14 +1081,16 @@ async function resolveBlob(
   //    distinct key (see cacheKey) so it never collides with the rendered page.
   //  - oversized files: rendering buffers the whole document into memory (twice,
   //    counting the banner pass), and the Worker isolate has a hard memory cap, so
-  //    a file larger than MARKDOWN_MAX_RENDER_BYTES is streamed raw instead of
-  //    risking an OOM. The size comes from the manifest (no extra read); an
-  //    unknown size renders (the deploy always records one in practice).
+  //    a file larger than MARKDOWN_MAX_RENDER_BYTES (the cap for both viewers) is
+  //    streamed raw instead of risking an OOM. The size comes from the manifest
+  //    (no extra read); an unknown size renders (the deploy always records one in
+  //    practice).
   const size = object.size ?? match.entry.size;
   const tooBigToRender = size !== undefined && size > MARKDOWN_MAX_RENDER_BYTES;
-  if (isMarkdownPath(match.path) && !isRawRequested(url) && !tooBigToRender) {
+  const render = viewerFor(match.path);
+  if (render !== null && !isRawRequested(url) && !tooBigToRender) {
     const source = object.body ? await new Response(object.body).text() : "";
-    const html = renderMarkdownPage(match.path, source);
+    const html = render(match.path, source);
     const bytes = new TextEncoder().encode(html);
     return {
       kind: "ok",
@@ -1089,6 +1110,32 @@ async function resolveBlob(
     lastModified: object.uploaded,
     contentLength: object.size ?? match.entry.size,
   };
+}
+
+/**
+ * The page renderer for a file served through a viewer page (Markdown or
+ * CSV/TSV), or null for a file served as its own bytes. Mirrors the Go viewerFor.
+ */
+function viewerFor(path: string): ((path: string, source: string) => string) | null {
+  if (isMarkdownPath(path)) return renderMarkdownPage;
+  if (isCsvPath(path)) return renderCsvPage;
+  return null;
+}
+
+/**
+ * The deploy's only file when the manifest holds exactly ONE file and it is a
+ * page we can show at the site root: HTML (.html/.htm), served as itself, or a
+ * Markdown/CSV file, served through its viewer. Anything else (a lone image, or
+ * two or more files) returns null and the root keeps its listing. Mirrors the Go
+ * lonePage.
+ */
+function lonePage(manifest: Manifest): { path: string; entry: ManifestEntry } | null {
+  const paths = Object.keys(manifest.files);
+  if (paths.length !== 1) return null;
+  const path = paths[0]!;
+  const entry = manifest.files[path];
+  if (entry === undefined || !(isHtml(path) || viewerFor(path) !== null)) return null;
+  return { path, entry };
 }
 
 /**
@@ -1173,10 +1220,12 @@ async function readBodyJson(object: R2ObjectLike): Promise<unknown> {
  * authoritative immediate controls. Method is normalized to GET so HEAD reuses the
  * entry.
  *
- * The ONE query parameter that varies the body is `?raw` (it opts a Markdown file
- * out of the viewer page and serves the source bytes), so it — and only it — is
- * folded into the key; every other query string is still ignored. Without this a
- * raw response and a rendered response would collide under one key.
+ * The ONE query parameter that varies the body is `?raw` (it opts a Markdown or
+ * CSV file out of the viewer page and serves the source bytes), so it — and only
+ * it — is folded into the key; every other query string is still ignored. Without
+ * this a raw response and a rendered response would collide under one key. This
+ * also covers a lone viewable file served at "/" (see lonePage): `/` and `/?raw`
+ * land under distinct keys.
  */
 function cacheKey(route: RouteValue, url: URL): Request {
   const raw = isRawRequested(url);
@@ -1190,7 +1239,7 @@ function cacheKey(route: RouteValue, url: URL): Request {
   // version_id) flips the "How this was made" pill IMMEDIATELY — cached HTML
   // without the pill can't persist after an attach (nor with it after a detach).
   // The `raw` segment partitions ?raw from the rendered page (see resolveBlob's
-  // Markdown branch).
+  // viewer branch).
   const tier = route.plan_tier ?? "_";
   const chat = route.chat_id ?? "_";
   const rawSeg = raw ? "/raw" : "";
@@ -1198,12 +1247,12 @@ function cacheKey(route: RouteValue, url: URL): Request {
   return new Request(keyUrl.toString(), { method: "GET" });
 }
 
-/** The query parameter that opts a Markdown file out of the rendered viewer. */
+/** The query parameter that opts a Markdown/CSV file out of the rendered viewer. */
 const RAW_QUERY_PARAM = "raw";
 
 /**
  * True when the request asks for the raw source instead of the rendered Markdown
- * viewer — the presence of `?raw` (any value, including empty: `?raw`, `?raw=1`).
+ * or CSV viewer — the presence of `?raw` (any value, including empty: `?raw`, `?raw=1`).
  */
 function isRawRequested(url: URL): boolean {
   return url.searchParams.has(RAW_QUERY_PARAM);

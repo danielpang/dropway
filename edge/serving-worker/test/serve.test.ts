@@ -26,6 +26,7 @@ import {
   type Manifest,
 } from "../src/manifest";
 import { cacheControlFor, contentTypeFor, isHashedAsset } from "../src/http";
+import { BANNER_MARKUP } from "../src/banner";
 import {
   serve,
   type BucketLike,
@@ -793,6 +794,215 @@ describe("serve() renders .md/.mdx as a viewer page (not raw bytes)", () => {
     const env = envFor(PUBLIC_ROUTE, HOST, objects);
     const res = await serveNoCache(get(HOST, "/notes.md"), env);
     expect(await res.text()).toContain('href="?raw=1"');
+  });
+});
+
+describe("serve() renders .csv/.tsv as a table viewer page (not raw bytes)", () => {
+  it("renders a CSV file to an HTML table page with the raw source + controls", async () => {
+    const source = 'name,score\nAda,10\nGrace,"1,000"\n';
+    const { objects } = deploy({
+      "data/scores.csv": { body: source, content_type: "text/csv; charset=utf-8" },
+    });
+    const env = envFor(PUBLIC_ROUTE, HOST, objects);
+    const res = await serveNoCache(get(HOST, "/data/scores.csv"), env);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=60, must-revalidate");
+    const body = await res.text();
+    expect(body.startsWith("<!doctype html>")).toBe(true);
+    expect(body).toContain("<title>scores.csv</title>");
+    expect(body).toContain("<thead><tr><th>name</th><th>score</th></tr></thead>");
+    expect(body).toContain("<tr><td>Grace</td><td>1,000</td></tr>");
+    expect(body).toContain('<p class="csv-meta">2 rows, 2 columns</p>');
+    expect(body).toContain('<pre id="csv-raw" hidden>name,score');
+    expect(body).toContain('id="csv-toggle"');
+    expect(body).toContain('id="csv-copy"');
+    expect(body).toContain('href="?raw=1"');
+  });
+
+  it("renders .TSV (case-insensitive) split on tabs", async () => {
+    const { objects } = deploy({
+      "REPORT.TSV": { body: "a\tb\n1\t2,3\n", content_type: "text/tab-separated-values" },
+    });
+    const env = envFor(PUBLIC_ROUTE, HOST, objects);
+    const res = await serveNoCache(get(HOST, "/REPORT.TSV"), env);
+    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(await res.text()).toContain("<tr><td>1</td><td>2,3</td></tr>");
+  });
+
+  it("HTML-escapes every tenant cell", async () => {
+    const { objects } = deploy({
+      "x.csv": {
+        body: '<script>alert(1)</script>\n"<img src=x onerror=alert(1)>"\n',
+        content_type: "text/csv",
+      },
+    });
+    const env = envFor(PUBLIC_ROUTE, HOST, objects);
+    const body = await (await serveNoCache(get(HOST, "/x.csv"), env)).text();
+    expect(body).not.toContain("<script>alert(1)");
+    expect(body).not.toContain("<img src=x");
+    expect(body).toContain("<th>&lt;script&gt;alert(1)&lt;/script&gt;</th>");
+  });
+
+  it("?raw serves the original CSV bytes", async () => {
+    const source = "a,b\n1,2\n";
+    const { objects } = deploy({
+      "data.csv": { body: source, content_type: "text/csv; charset=utf-8" },
+    });
+    const env = envFor(PUBLIC_ROUTE, HOST, objects);
+    const res = await serveNoCache(get(HOST, "/data.csv?raw"), env);
+    expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+    expect(await res.text()).toBe(source);
+  });
+
+  it("streams a too-large CSV file raw instead of rendering", async () => {
+    const big = `h\n${"x".repeat(1024 * 1024)}`;
+    const { objects } = deploy({
+      "big.csv": { body: big, content_type: "text/csv; charset=utf-8" },
+    });
+    const env = envFor(PUBLIC_ROUTE, HOST, objects);
+    const res = await serveNoCache(get(HOST, "/big.csv"), env);
+    expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+    expect(await res.text()).toBe(big);
+  });
+});
+
+describe("serve() shows a lone viewable file at the site root", () => {
+  for (const path of ["report.html", "Report.HTM", "nested/page.html"]) {
+    it(`serves a lone ${path} as the root page (and at its own URL)`, async () => {
+      const { objects } = deploy({
+        [path]: { body: "<h1>report</h1>", content_type: "text/html; charset=utf-8" },
+      });
+      const env = envFor(PUBLIC_ROUTE, HOST, objects);
+      const res = await serveNoCache(get(HOST, "/"), env);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+      expect(res.headers.get("Cache-Control")).toBe("public, max-age=60, must-revalidate");
+      expect(await res.text()).toBe("<h1>report</h1>");
+
+      const own = await serveNoCache(get(HOST, `/${path}`), env);
+      expect(own.status).toBe(200);
+      expect(await own.text()).toBe("<h1>report</h1>");
+    });
+  }
+
+  it("a lone HTML page at the root carries the free-tier banner like any page", async () => {
+    const { objects } = deploy({
+      "report.html": {
+        body: "<html><body><h1>report</h1></body></html>",
+        content_type: "text/html; charset=utf-8",
+      },
+    });
+    const env = {
+      ...envFor({ ...PUBLIC_ROUTE, plan_tier: "free" }, HOST, objects),
+      ATTRIBUTION_BANNER: "true",
+    };
+    const res = await serveNoCache(get(HOST, "/"), env);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("<h1>report</h1>");
+    expect(body).toContain(BANNER_MARKUP);
+  });
+
+  it("renders a lone Markdown file at the root, and /?raw serves its source", async () => {
+    const source = "# Notes\n\nhello";
+    const { objects } = deploy({
+      "notes.md": { body: source, content_type: "text/markdown; charset=utf-8" },
+    });
+    const env = envFor(PUBLIC_ROUTE, HOST, objects);
+    const res = await serveNoCache(get(HOST, "/"), env);
+    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    const body = await res.text();
+    expect(body).toContain("<h1>Notes</h1>");
+    expect(body).not.toContain("Index of /");
+
+    // The viewer's "?raw=1" link resolves against "/" and must serve the source.
+    const raw = await serveNoCache(get(HOST, "/?raw=1"), env);
+    expect(raw.headers.get("Content-Type")).toBe("text/markdown; charset=utf-8");
+    expect(await raw.text()).toBe(source);
+  });
+
+  it("renders a lone CSV file at the root; HEAD carries no body", async () => {
+    const { objects } = deploy({
+      "data.csv": { body: "a,b\n1,2\n", content_type: "text/csv; charset=utf-8" },
+    });
+    const env = envFor(PUBLIC_ROUTE, HOST, objects);
+    const res = await serveNoCache(get(HOST, "/"), env);
+    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=60, must-revalidate");
+    expect(await res.text()).toContain("<tr><td>1</td><td>2</td></tr>");
+
+    const head = await serveNoCache(new Request(`https://${HOST}/`, { method: "HEAD" }), env);
+    expect(head.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(await head.text()).toBe("");
+  });
+
+  it("streams an oversized lone CSV raw at the root", async () => {
+    const big = `h\n${"x".repeat(1024 * 1024)}`;
+    const { objects } = deploy({
+      "big.csv": { body: big, content_type: "text/csv; charset=utf-8" },
+    });
+    const env = envFor(PUBLIC_ROUTE, HOST, objects);
+    const res = await serveNoCache(get(HOST, "/"), env);
+    expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+    expect(await res.text()).toBe(big);
+  });
+
+  it("caches the root viewer and /?raw under distinct keys", async () => {
+    const { objects } = deploy({
+      "data.csv": { body: "a\n1\n", content_type: "text/csv" },
+    });
+    const env = envFor(PUBLIC_ROUTE, HOST, objects);
+    const cache = mockCache();
+    const rendered = await serve(get(HOST, "/"), env, { cache });
+    const raw = await serve(get(HOST, "/?raw"), env, { cache });
+    expect(rendered.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(raw.headers.get("Content-Type")).toBe("text/csv");
+    expect(cache.store.size).toBe(2);
+  });
+
+  const keepsListing: Record<string, Record<string, { body: string; content_type: string }>> = {
+    "a lone non-page file": { "photo.png": { body: "png", content_type: "image/png" } },
+    "a lone plain-text file": { "notes.txt": { body: "hi", content_type: "text/plain" } },
+    "two pages": {
+      "a.html": { body: "a", content_type: "text/html" },
+      "b.csv": { body: "b", content_type: "text/csv" },
+    },
+    "a page plus an asset": {
+      "report.html": { body: "r", content_type: "text/html" },
+      "logo.png": { body: "png", content_type: "image/png" },
+    },
+  };
+  for (const [name, files] of Object.entries(keepsListing)) {
+    it(`keeps the root listing for ${name}`, async () => {
+      const { objects } = deploy(files);
+      const env = envFor(PUBLIC_ROUTE, HOST, objects);
+      const res = await serveNoCache(get(HOST, "/"), env);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("Index of /");
+    });
+  }
+
+  it("applies only at the root: a subdirectory still lists, a miss still 404s", async () => {
+    const { objects } = deploy({
+      "docs/report.html": { body: "r", content_type: "text/html" },
+    });
+    const env = envFor(PUBLIC_ROUTE, HOST, objects);
+    expect(await (await serveNoCache(get(HOST, "/docs/"), env)).text()).toContain(
+      "Index of /docs/",
+    );
+    expect((await serveNoCache(get(HOST, "/missing"), env)).status).toBe(404);
+  });
+
+  it("never serves a lone 404.html as the root page (custom miss handling wins)", async () => {
+    const { objects } = deploy({
+      "404.html": { body: "<h1>gone</h1>", content_type: "text/html" },
+    });
+    const env = envFor(PUBLIC_ROUTE, HOST, objects);
+    const res = await serveNoCache(get(HOST, "/"), env);
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("<h1>gone</h1>");
   });
 });
 

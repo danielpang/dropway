@@ -49,10 +49,18 @@ var byExt = map[string]string{
 	".webm":        "video/webm",
 	".mp3":         "audio/mpeg",
 	".wav":         "audio/wav",
-	// Component source kept next to a single-file build (internal/jsxbuild),
-	// served as text so it opens readable in a browser instead of downloading.
+	// Source kept next to a single-file build (internal/sitebuild), served as
+	// text so it opens readable in a browser instead of downloading.
 	".jsx": "text/plain; charset=utf-8",
 	".tsx": "text/plain; charset=utf-8",
+	".mmd": "text/plain; charset=utf-8",
+	// Data and docs files. The serving paths render .csv/.tsv and .md as viewer
+	// pages; the recorded type is what ?raw (and oversized files) serve.
+	".csv":  "text/csv; charset=utf-8",
+	".tsv":  "text/tab-separated-values; charset=utf-8",
+	".md":   "text/markdown; charset=utf-8",
+	".yaml": "text/yaml; charset=utf-8",
+	".yml":  "text/yaml; charset=utf-8",
 }
 
 // ForPath guesses a file's content type from its extension via an explicit table,

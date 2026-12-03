@@ -658,8 +658,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Compile a single React component file into static site files
-         * @description Compiles one .jsx or .tsx file into the files of a static site: index.html, a bundled and minified app script, the Tailwind browser build, and the source file itself. The component may import react, react-dom, lucide-react and recharts (pinned and bundled; nothing loads from a CDN). Its default export is rendered into the page. Nothing is stored: deploy the returned files with prepare, upload and finalize as usual. Requires permission to deploy to the site, and is rate limited per user.
+         * Build a single React component or Mermaid diagram file into static site files
+         * @description Builds one .jsx, .tsx or .mmd file into the files of a static site, always including the source file itself. A React component (.jsx/.tsx) becomes index.html, a bundled and minified app script and the Tailwind browser build; its default export is rendered into the page. It may import react, react-dom, lucide-react, recharts, lodash, d3, three (with OrbitControls), mathjs, papaparse, chart.js and framer-motion, and shadcn/ui components from @/components/ui/<name> and @/lib/utils (pinned and bundled; nothing loads from a CDN). A Mermaid diagram (.mmd) becomes index.html and the Mermaid script that draws it. Nothing is stored: deploy the returned files with prepare, upload and finalize as usual. Requires permission to deploy to the site, and is rate limited per user. The path keeps its original name.
          */
         post: operations["buildJsx"];
         delete?: never;
@@ -4027,9 +4027,9 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description The component's file name, ending in .jsx or .tsx (e.g. App.jsx). */
+                    /** @description The file's name, ending in .jsx, .tsx or .mmd (e.g. App.jsx). */
                     filename: string;
-                    /** @description The component file's UTF-8 text (at most 512 KiB). */
+                    /** @description The file's UTF-8 text (at most 512 KiB). */
                     source: string;
                 };
             };
@@ -4046,7 +4046,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Malformed request, or the component failed to build (error "build_failed"; message holds the compiler errors, one per line, as file:line:column: text). */
+            /** @description Malformed request, or the file failed to build (error "build_failed"; message holds the compiler errors, one per line, as file:line:column: text). */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -14,6 +14,7 @@ import (
 
 	"github.com/danielpang/dropway/internal/projection"
 	"github.com/danielpang/dropway/internal/storage"
+	"github.com/danielpang/dropway/services/serve/internal/csvview"
 	"github.com/danielpang/dropway/services/serve/internal/edgeverify"
 	"github.com/danielpang/dropway/services/serve/internal/listing"
 	"github.com/danielpang/dropway/services/serve/internal/manifest"
@@ -245,6 +246,17 @@ func (h *Handler) resolveBlob(w http.ResponseWriter, r *http.Request, rt *Route,
 	}
 
 	match, ok := m.Resolve(clean)
+	_, hasCustom404 := m.NotFoundEntry()
+	if !ok && clean == "" && !hasCustom404 {
+		// The site root matched no index.html. When the whole deploy is ONE
+		// viewable file (a lone report.html, notes.md or data.csv upload), serve
+		// that file as the root page instead of a one-entry listing, so a lone
+		// upload becomes a page with no redeploy (or rename to index.html) needed.
+		// It flows through the normal path below: HTML is served as itself, and
+		// Markdown/CSV through their viewers with the same ?raw and size rules.
+		// Its own URL (/report.html) keeps resolving as before.
+		match, ok = lonePage(m)
+	}
 	if !ok {
 		// No page matched. If the request targets a DIRECTORY that actually
 		// contains files (an upload with no index.html, or any subfolder lacking
@@ -257,7 +269,7 @@ func (h *Handler) resolveBlob(w http.ResponseWriter, r *http.Request, rt *Route,
 		// page. This keeps a real website's subdirectory misses (e.g. an SPA's
 		// /assets/) serving its 404.html rather than a surprise file listing; the
 		// autoindex is for plain file-dump uploads, which don't ship a 404.html.
-		if _, hasCustom404 := m.NotFoundEntry(); !hasCustom404 {
+		if !hasCustom404 {
 			if entries := listing.ListDirectory(m, listing.DirectoryPrefix(clean)); entries != nil {
 				h.writeListing(w, r, listing.DirectoryPrefix(clean), entries, gated)
 				return resolvedBlob{}, false
@@ -275,20 +287,22 @@ func (h *Handler) resolveBlob(w http.ResponseWriter, r *http.Request, rt *Route,
 		return resolvedBlob{}, false
 	}
 
-	// A Markdown upload (.md/.mdx) is rendered into a self-contained viewer page
-	// (formatted by default, with a raw toggle + copy button) instead of streaming
-	// its raw bytes — which a browser would show as plain text or download. The
-	// page is HTML, so servedPath is set to "index.html" (exactly as the autoindex
-	// does) to inherit the short-TTL HTML cache policy; gated stays private/no-store.
+	// A Markdown (.md/.mdx) or CSV/TSV (.csv/.tsv) upload is rendered into a
+	// self-contained viewer page (formatted Markdown, or a table, with a raw toggle
+	// + copy button) instead of streaming its raw bytes — which a browser would
+	// show as plain text or download. The page is HTML, so servedPath is set to
+	// "index.html" (exactly as the autoindex does) to inherit the short-TTL HTML
+	// cache policy; gated stays private/no-store.
 	//
 	// Two opt-OUTs of rendering, both falling through to serve the original bytes:
 	//  - `?raw` (or `?raw=1`): an explicit escape hatch so a deep link can fetch the
 	//    source (the viewer page surfaces this link).
 	//  - oversized files: rendering buffers the whole document into memory, so a file
-	//    larger than MarkdownMaxRenderBytes is streamed raw instead. The size comes
-	//    from the manifest (no extra read); an unknown size renders.
+	//    larger than MarkdownMaxRenderBytes (the cap for both viewers) is streamed
+	//    raw instead. The size comes from the manifest (no extra read); an unknown
+	//    size renders.
 	tooBigToRender := match.Entry.HasSize && match.Entry.Size > markdown.MarkdownMaxRenderBytes
-	if markdown.IsMarkdownPath(match.Path) && !isRawRequested(r) && !tooBigToRender {
+	if render := viewerFor(match.Path); render != nil && !isRawRequested(r) && !tooBigToRender {
 		src, rerr := io.ReadAll(body)
 		body.Close()
 		if rerr != nil {
@@ -296,7 +310,7 @@ func (h *Handler) resolveBlob(w http.ResponseWriter, r *http.Request, rt *Route,
 			h.notFound(w, r, rt, &m, gated)
 			return resolvedBlob{}, false
 		}
-		page := []byte(markdown.RenderMarkdownPage(match.Path, string(src)))
+		page := []byte(render(match.Path, string(src)))
 		return resolvedBlob{
 			servedPath:  "index.html",
 			contentType: "text/html; charset=utf-8",
@@ -316,6 +330,36 @@ func (h *Handler) resolveBlob(w http.ResponseWriter, r *http.Request, rt *Route,
 		rb.hasLen = true
 	}
 	return rb, true
+}
+
+// viewerFor returns the page renderer for a file served through a viewer page
+// (Markdown or CSV/TSV), or nil for a file served as its own bytes. Mirrors
+// index.ts viewerFor.
+func viewerFor(path string) func(path, source string) string {
+	switch {
+	case markdown.IsMarkdownPath(path):
+		return markdown.RenderMarkdownPage
+	case csvview.IsCSVPath(path):
+		return csvview.RenderCSVPage
+	}
+	return nil
+}
+
+// lonePage returns the deploy's only file when the manifest holds exactly ONE
+// file and it is a page we can show at the site root: HTML (.html/.htm), served
+// as itself, or a Markdown/CSV file, served through its viewer. Anything else (a
+// lone image, or two or more files) returns ok=false and the root keeps its
+// listing. Mirrors index.ts lonePage.
+func lonePage(m manifest.Manifest) (manifest.Match, bool) {
+	if len(m.Files) != 1 {
+		return manifest.Match{}, false
+	}
+	for path, entry := range m.Files {
+		if servehttp.IsHTML(path) || viewerFor(path) != nil {
+			return manifest.Match{Path: path, Entry: entry}, true
+		}
+	}
+	return manifest.Match{}, false
 }
 
 // loadManifest fetches + validates the version's deploy manifest. Returns ok=false
@@ -526,8 +570,8 @@ func (h *Handler) edgeCookie(token string) string {
 	return c
 }
 
-// isRawRequested reports whether the request opts a Markdown file out of the
-// rendered viewer and asks for the source bytes — the presence of `?raw` (any
+// isRawRequested reports whether the request opts a Markdown or CSV file out of
+// the rendered viewer and asks for the source bytes — the presence of `?raw` (any
 // value, including empty: `?raw`, `?raw=1`). Mirrors index.ts isRawRequested.
 func isRawRequested(r *http.Request) bool {
 	if r.URL == nil {

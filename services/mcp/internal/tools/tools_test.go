@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/danielpang/dropway/internal/jsxbuild"
+	"github.com/danielpang/dropway/internal/sitebuild"
 	"github.com/danielpang/dropway/services/mcp/internal/apiclient"
 	"github.com/danielpang/dropway/services/mcp/internal/store"
 )
@@ -186,8 +186,8 @@ func (f *fakeAPI) Deploy(_ context.Context, token, siteID string, files []apicli
 // a component error as the endpoint's 400.
 func (f *fakeAPI) BuildJSX(_ context.Context, _, _, filename, source string) ([]apiclient.DeployFile, error) {
 	f.buildFilename = filename
-	files, err := jsxbuild.Build(filename, []byte(source))
-	var buildErr *jsxbuild.Error
+	files, err := sitebuild.Build(filename, []byte(source))
+	var buildErr *sitebuild.Error
 	if errors.As(err, &buildErr) {
 		return nil, &apiclient.Error{Status: http.StatusBadRequest, Message: buildErr.Error()}
 	}
@@ -597,7 +597,7 @@ func TestDeploySite_DecodesAndForwards(t *testing.T) {
 }
 
 func TestDeploySite_CompilesASingleComponent(t *testing.T) {
-	t.Cleanup(jsxbuild.Cleanup)
+	t.Cleanup(sitebuild.Cleanup)
 	api := &fakeAPI{
 		listSitesResp: []apiclient.SiteSummary{{ID: "site-1", Slug: "docs"}},
 		deployResp:    apiclient.DeployResult{VersionID: "v1", Published: true},
@@ -621,7 +621,7 @@ func TestDeploySite_CompilesASingleComponent(t *testing.T) {
 }
 
 func TestDeploySite_ComponentBuildErrorIsReturned(t *testing.T) {
-	t.Cleanup(jsxbuild.Cleanup)
+	t.Cleanup(sitebuild.Cleanup)
 	api := &fakeAPI{listSitesResp: []apiclient.SiteSummary{{ID: "site-1", Slug: "docs"}}}
 	svc := &Service{API: api}
 	_, err := svc.DeploySite(context.Background(), "tok", "docs",

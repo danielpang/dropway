@@ -1,0 +1,3 @@
+name	value	comment
+alpha	1,000	commas stay in one cell
+beta	"tab	inside"	"quoted"

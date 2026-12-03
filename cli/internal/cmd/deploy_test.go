@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -262,6 +263,47 @@ func TestDeploy_Component_BuildErrorIsReported(t *testing.T) {
 	_, err := runDeploy(t, func(string, string) api.Client { return newFakeClient(nil) }, path)
 	if err == nil || !strings.Contains(err.Error(), `App.jsx:1:`) || !strings.Contains(err.Error(), `"left-pad"`) {
 		t.Fatalf("err = %v, want the compiler error located in App.jsx", err)
+	}
+}
+
+// A single file that is not built deploys as itself, under its base name.
+func TestDeploy_SingleFile_DeploysAsIs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "report.md")
+	if err := os.WriteFile(path, []byte("# Report\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DROPWAY_API_KEY", "shpd_test")
+	fc := newFakeClient(nil)
+	out, err := runDeploy(t, func(string, string) api.Client { return fc }, path, "--send", "--site-id", "site_x")
+	if err != nil {
+		t.Fatalf("deploy: %v\n%s", err, out)
+	}
+	if len(fc.prepared.Manifest) != 1 || fc.prepared.Manifest[0].Path != "report.md" {
+		t.Fatalf("manifest = %+v, want just report.md", fc.prepared.Manifest)
+	}
+	if strings.Contains(out, "Built") {
+		t.Errorf("a plain file was reported as built:\n%s", out)
+	}
+}
+
+// A Mermaid diagram is built into a page that draws it.
+func TestDeploy_Diagram_BuildsThenDeploys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "flow.mmd")
+	if err := os.WriteFile(path, []byte("graph TD\n  A --> B\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DROPWAY_API_KEY", "shpd_test")
+	fc := newFakeClient(nil)
+	out, err := runDeploy(t, func(string, string) api.Client { return fc }, path, "--send", "--site-id", "site_x")
+	if err != nil {
+		t.Fatalf("deploy: %v\n%s", err, out)
+	}
+	var paths []string
+	for _, f := range fc.prepared.Manifest {
+		paths = append(paths, f.Path)
+	}
+	if len(paths) != 3 || !slices.Contains(paths, "index.html") || !slices.Contains(paths, "flow.mmd") {
+		t.Fatalf("manifest = %v, want index.html, the mermaid asset and flow.mmd", paths)
 	}
 }
 

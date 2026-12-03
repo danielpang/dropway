@@ -1,0 +1,7 @@
+id,quote,note
+1,"Hello, world","She said ""hi"""
+2,"multi
+line
+cell",plain
+3,a"b,"closed"tail
+4,"",""""
