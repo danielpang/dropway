@@ -14,7 +14,11 @@ export function chromiumPage(executablePath: string): () => Page {
     browser = await chromium.launch({
       executablePath,
       headless: true,
-      args: ["--no-sandbox"],
+      // Chrome 158 crashes (CHECK has_site_ in site_instance_impl.cc) when
+      // DevTools attaches to a sandboxed srcdoc iframe given its own process.
+      // Keeping such iframes in their parent's process avoids it; the sandbox
+      // flags the tests assert (no scripts, no requests) are enforced either way.
+      args: ["--no-sandbox", "--disable-features=IsolateSandboxedIframes"],
       timeout: 45_000,
     });
   }, 60_000);
