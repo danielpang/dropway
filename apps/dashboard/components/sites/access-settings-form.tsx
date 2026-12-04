@@ -33,10 +33,10 @@ const OPTIONS: {
   {
     value: "unlisted",
     label: "Unlisted",
-    description: "Anyone with the link, no sign-in. For links you share directly.",
+    description: "Anyone with the link, no sign-in.",
     // Unlisted is stored as the public tier plus a flag that nothing serves
     // differently yet, so say plainly that it is not a privacy setting.
-    hint: "Anyone with the link can view it without signing in, the same as Public. It's a label for links you share directly, not a privacy setting: the URL isn't secret and search engines can still index it. For anything sensitive, use Password or Allowlist.",
+    hint: "Works like Public. Not private: use Password for sensitive sites.",
     icon: EyeOff,
   },
   {
