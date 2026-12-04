@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Globe, Loader2, Lock, Mail, Users, EyeOff } from "lucide-react";
+import { Globe, Info, Loader2, Lock, Mail, Users, EyeOff } from "lucide-react";
 
 import {
   setAccessAction,
@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tooltip } from "@/components/ui/tooltip";
 import type { AccessMode } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +20,8 @@ const OPTIONS: {
   value: AccessSelection;
   label: string;
   description: string;
+  /** Longer explanation shown in a tooltip beside the label. */
+  hint?: string;
   icon: typeof Globe;
 }[] = [
   {
@@ -30,7 +33,10 @@ const OPTIONS: {
   {
     value: "unlisted",
     label: "Unlisted",
-    description: "Anyone with the link, but the URL is unguessable.",
+    description: "Anyone with the link, no sign-in.",
+    // Unlisted is stored as the public tier plus a flag that nothing serves
+    // differently yet, so say plainly that it is not a privacy setting.
+    hint: "Works like Public. Not private: use Password for sensitive sites.",
     icon: EyeOff,
   },
   {
@@ -124,7 +130,7 @@ export function AccessSettingsForm({
               <label
                 key={opt.value}
                 className={cn(
-                  "flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors",
+                  "relative flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors",
                   "focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background",
                   checked
                     ? "border-foreground/30 bg-secondary/60"
@@ -152,8 +158,19 @@ export function AccessSettingsForm({
                   <Icon className="size-4" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-medium text-foreground">
+                  <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
                     {opt.label}
+                    {opt.hint && (
+                      // `static` hands positioning to the card (`relative`
+                      // above), so the bubble pins to the card's right edge
+                      // and never runs off a narrow viewport.
+                      <Tooltip label={opt.hint} align="end" className="static">
+                        <Info
+                          className="size-3.5 text-muted-foreground"
+                          aria-label={`What ${opt.label} means`}
+                        />
+                      </Tooltip>
+                    )}
                   </span>
                   <span className="block text-xs text-muted-foreground">
                     {opt.description}
