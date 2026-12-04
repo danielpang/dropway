@@ -1160,8 +1160,8 @@ paths:
         Owner/admin only (role re-checked against the member table). Sets the
         access_mode (public/password/allowlist/org_only) and the matching policy:
         a password mode's password is hashed server-side (bcrypt; plaintext is never
-        stored), optional expires_at (RFC3339) sets a link expiry, unlisted marks a
-        public-tier site as unlisted. Rewrites the edge RouteValue (mode + expires_at
+        stored), optional expires_at (RFC3339) sets a link expiry. Rewrites the
+        edge RouteValue (mode + expires_at
         for the public tier). A public site under allow_external_sharing=false → 403.
       operationId: setSiteAccess
       parameters:
@@ -1177,7 +1177,6 @@ paths:
                 mode: { type: string, enum: [public, password, allowlist, org_only] }
                 password: { type: string, description: Plaintext; hashed server-side. Required for mode=password. }
                 expires_at: { type: string, format: date-time, description: Optional link expiry (RFC3339). }
-                unlisted: { type: boolean, description: Public-tier unlisted flag. }
       responses:
         "200":
           description: Access updated
@@ -1188,7 +1187,6 @@ paths:
                 properties:
                   site_id: { type: string, format: uuid }
                   mode: { type: string }
-                  unlisted: { type: boolean }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }

@@ -432,11 +432,11 @@ func TestDomainFromDB(t *testing.T) {
 func TestAccessPolicyFromDB(t *testing.T) {
 	at := time.Date(2026, 6, 14, 0, 0, 0, 0, time.UTC)
 	full := accessPolicyFromDB(db.AppSiteAccessPolicy{
-		SiteID: "s", OrgID: "o", Mode: projection.AccessPassword, Unlisted: true,
+		SiteID: "s", OrgID: "o", Mode: projection.AccessPassword,
 		PasswordHash: pgtype.Text{String: "$2a$hash", Valid: true},
 		ExpiresAt:    pgtype.Timestamptz{Time: at, Valid: true},
 	})
-	if full.PasswordHash != "$2a$hash" || !full.Unlisted || full.Mode != projection.AccessPassword {
+	if full.PasswordHash != "$2a$hash" || full.Mode != projection.AccessPassword {
 		t.Errorf("accessPolicyFromDB mismatch: %+v", full)
 	}
 	if full.ExpiresAt == nil || !full.ExpiresAt.Equal(at) {

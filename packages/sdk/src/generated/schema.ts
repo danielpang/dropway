@@ -836,7 +836,7 @@ export interface paths {
         get?: never;
         /**
          * Set a site's access mode + policy (admin/owner only)
-         * @description Owner/admin only (role re-checked against the member table). Sets the access_mode (public/password/allowlist/org_only) and the matching policy: a password mode's password is hashed server-side (bcrypt; plaintext is never stored), optional expires_at (RFC3339) sets a link expiry, unlisted marks a public-tier site as unlisted. Rewrites the edge RouteValue (mode + expires_at for the public tier). A public site under allow_external_sharing=false → 403.
+         * @description Owner/admin only (role re-checked against the member table). Sets the access_mode (public/password/allowlist/org_only) and the matching policy: a password mode's password is hashed server-side (bcrypt; plaintext is never stored), optional expires_at (RFC3339) sets a link expiry. Rewrites the edge RouteValue (mode + expires_at for the public tier). A public site under allow_external_sharing=false → 403.
          */
         put: operations["setSiteAccess"];
         post?: never;
@@ -4559,8 +4559,6 @@ export interface operations {
                      * @description Optional link expiry (RFC3339).
                      */
                     expires_at?: string;
-                    /** @description Public-tier unlisted flag. */
-                    unlisted?: boolean;
                 };
             };
         };
@@ -4575,7 +4573,6 @@ export interface operations {
                         /** Format: uuid */
                         site_id?: string;
                         mode?: string;
-                        unlisted?: boolean;
                     };
                 };
             };
