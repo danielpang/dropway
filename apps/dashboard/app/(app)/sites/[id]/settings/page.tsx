@@ -35,7 +35,7 @@ export async function generateMetadata({
 
 /**
  * Site access settings. Owner/admin set the access mode
- * (public / unlisted / password / allowlist / org-only), an optional link
+ * (public / password / allowlist / org-only), an optional link
  * expiry, and, for allowlist, manage the per-site email list. Every write goes
  * to the Go API, which re-checks role and the org's external-sharing policy; a
  * member who lands here sees a read-only view with the live access state.
