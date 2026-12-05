@@ -2,21 +2,18 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Globe, Loader2, Lock, Mail, Users, EyeOff } from "lucide-react";
+import { Globe, Loader2, Lock, Mail, Users } from "lucide-react";
 
-import {
-  setAccessAction,
-  type AccessSelection,
-} from "@/app/(app)/sites/[id]/settings/actions";
+import { setAccessAction } from "@/app/(app)/sites/[id]/settings/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { AccessMode } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-/** The five selectable access shapes. */
+/** The selectable access modes. */
 const OPTIONS: {
-  value: AccessSelection;
+  value: AccessMode;
   label: string;
   description: string;
   icon: typeof Globe;
@@ -24,14 +21,8 @@ const OPTIONS: {
   {
     value: "public",
     label: "Public",
-    description: "Anyone with the link. Listed and cacheable.",
+    description: "Anyone with the link, no sign-in.",
     icon: Globe,
-  },
-  {
-    value: "unlisted",
-    label: "Unlisted",
-    description: "Anyone with the link, but the URL is unguessable.",
-    icon: EyeOff,
   },
   {
     value: "password",
@@ -53,13 +44,6 @@ const OPTIONS: {
   },
 ];
 
-/** Map the site's stored access_mode to the form's initial selection. */
-function initialSelection(mode: AccessMode): AccessSelection {
-  // `public` may be listed or unlisted; the Site resource doesn't distinguish,
-  // so default to "public" (the admin re-picks "unlisted" if that's intended).
-  return mode;
-}
-
 export function AccessSettingsForm({
   siteId,
   currentMode,
@@ -71,9 +55,7 @@ export function AccessSettingsForm({
 }) {
   const router = useRouter();
 
-  const [selection, setSelection] = React.useState<AccessSelection>(
-    initialSelection(currentMode),
-  );
+  const [selection, setSelection] = React.useState<AccessMode>(currentMode);
   const [password, setPassword] = React.useState("");
   const [expiresAt, setExpiresAt] = React.useState("");
 
@@ -97,7 +79,7 @@ export function AccessSettingsForm({
     setPending(true);
     const result = await setAccessAction({
       siteId,
-      selection,
+      mode: selection,
       password: needsPassword ? password : undefined,
       expiresAt: supportsExpiry && expiresAt ? expiresAt : null,
     });

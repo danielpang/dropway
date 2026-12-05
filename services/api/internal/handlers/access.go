@@ -20,19 +20,24 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// PUT /v1/sites/{id}/access  {mode, password?, expires_at?, unlisted?}
+// PUT /v1/sites/{id}/access  {mode, password?, expires_at?}
 // ---------------------------------------------------------------------------
 
 type setAccessRequest struct {
 	Mode      string  `json:"mode"`
 	Password  string  `json:"password,omitempty"`   // plaintext, hashed server-side; only for mode=password
 	ExpiresAt *string `json:"expires_at,omitempty"` // RFC3339 link expiry (optional)
-	Unlisted  bool    `json:"unlisted,omitempty"`   // public-tier unlisted flag
+
+	// LegacyUnlisted is accepted and ignored. Unlisted was removed from the API
+	// (nothing ever served it differently from public), but decodeJSON rejects
+	// unknown fields and older dashboards/SDKs still send it, so dropping the
+	// field outright would turn their access changes into 400s.
+	LegacyUnlisted *bool `json:"unlisted,omitempty"`
 }
 
 // SetSiteAccess changes a site's access_mode + policy (ADMIN/OWNER only — re-checked
 // against the member table). It hashes a password mode's password (never stores
-// plaintext), sets optional expiry + unlisted, rewrites the KV RouteValue (mode +
+// plaintext), sets optional expiry, rewrites the KV RouteValue (mode +
 // expires_at), and rejects a public site when allow_external_sharing=false (the
 // 0004 trigger → ErrExternalSharingDisabled → 403).
 func (a *API) SetSiteAccess(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +69,7 @@ func (a *API) SetSiteAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p := store.SetAccessParams{SiteID: siteID, Mode: req.Mode, Unlisted: req.Unlisted}
+	p := store.SetAccessParams{SiteID: siteID, Mode: req.Mode}
 
 	// password mode must carry a password; hash it (bcrypt) — never store plaintext.
 	if req.Mode == projection.AccessPassword {
@@ -129,14 +134,12 @@ func (a *API) SetSiteAccess(w http.ResponseWriter, r *http.Request) {
 
 	logger(r).Info("site access changed", "site_id", siteID, "mode", req.Mode, "org_id", t.OrgID)
 	a.recordAudit(r, t, audit.ActionSiteAccessChange, "site:"+siteID, map[string]any{
-		"mode":     req.Mode,
-		"unlisted": req.Unlisted,
-		"expires":  req.ExpiresAt != nil,
+		"mode":    req.Mode,
+		"expires": req.ExpiresAt != nil,
 	})
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"site_id":  siteID,
-		"mode":     req.Mode,
-		"unlisted": req.Unlisted,
+		"site_id": siteID,
+		"mode":    req.Mode,
 	})
 }
 

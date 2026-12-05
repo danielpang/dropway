@@ -11,14 +11,6 @@ import {
 } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/action-errors";
 
-/** UI-level access selection. "unlisted" maps to mode=public + unlisted flag. */
-export type AccessSelection =
-  | "public"
-  | "unlisted"
-  | "password"
-  | "allowlist"
-  | "org_only";
-
 export type SetAccessActionResult =
   | { ok: true; result: SetAccessResult }
   | { ok: false; message: string };
@@ -36,18 +28,15 @@ function messageFor(err: ApiError, fallback: string): string {
  * Update a site's access mode + policy (PUT /v1/sites/{id}/access). The Go API
  * is the authz boundary: it re-checks owner/admin, hashes any password
  * server-side, enforces the external-sharing policy, and rewrites the edge
- * RouteValue. "unlisted" is the public tier with the unlisted flag set.
+ * RouteValue.
  */
 export async function setAccessAction(input: {
   siteId: string;
-  selection: AccessSelection;
+  mode: AccessMode;
   password?: string;
   expiresAt?: string | null;
 }): Promise<SetAccessActionResult> {
-  const { siteId, selection } = input;
-
-  const mode: AccessMode = selection === "unlisted" ? "public" : selection;
-  const unlisted = selection === "unlisted";
+  const { siteId, mode } = input;
 
   if (mode === "password" && !input.password) {
     return {
@@ -72,7 +61,6 @@ export async function setAccessAction(input: {
   try {
     const result = await api.setSiteAccess(siteId, {
       mode,
-      unlisted,
       ...(mode === "password" && input.password
         ? { password: input.password }
         : {}),

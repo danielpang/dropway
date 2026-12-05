@@ -281,6 +281,40 @@ func TestSetSiteAccess_Admin_OK(t *testing.T) {
 	}
 }
 
+// The unlisted field was removed from the API, but older dashboards and SDKs still
+// send it. Under strict decoding it must be accepted and ignored, not a 400, and
+// it is no longer echoed in the response.
+func TestSetSiteAccess_LegacyUnlistedField_AcceptedAndIgnored(t *testing.T) {
+	fs := newFakeStore()
+	ver := "33333333-3333-3333-3333-333333333333"
+	fs.sites["site_1"] = store.Site{ID: "site_1", OrgID: "org_1", Slug: "s", CurrentVersionID: &ver}
+	fs.p2().members["user_1"] = store.RoleAdmin
+	a := NewFull(quota.Unlimited{}, fs, nil, projection.NewLocal())
+	h := mountAccess(a, claims("user_1", "org_1", "admin"))
+
+	for _, body := range []string{
+		`{"mode":"org_only","unlisted":false}`,
+		`{"mode":"org_only","unlisted":true}`,
+	} {
+		rr := putJSON(h, "/v1/sites/site_1/access", body)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200: %s", body, rr.Code, rr.Body.String())
+		}
+		var resp map[string]any
+		if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("%s: decode response: %v", body, err)
+		}
+		if _, ok := resp["unlisted"]; ok {
+			t.Errorf("%s: response still carries unlisted: %v", body, resp)
+		}
+	}
+
+	// Strict decoding still applies to genuinely unknown fields.
+	if rr := putJSON(h, "/v1/sites/site_1/access", `{"mode":"org_only","bogus":1}`); rr.Code != http.StatusBadRequest {
+		t.Fatalf("unknown field: status = %d, want 400", rr.Code)
+	}
+}
+
 func TestSetSiteAccess_Password_RequiresPassword_400(t *testing.T) {
 	fs := newFakeStore()
 	fs.sites["site_1"] = store.Site{ID: "site_1", OrgID: "org_1", Slug: "s"}

@@ -44,7 +44,6 @@ type AccessPolicy struct {
 	Mode         string
 	PasswordHash string // empty unless mode=password
 	ExpiresAt    *time.Time
-	Unlisted     bool
 	UpdatedAt    time.Time
 }
 
@@ -66,7 +65,6 @@ type SetAccessParams struct {
 	Mode         string
 	PasswordHash string     // already-hashed; only used when Mode=password
 	ExpiresAt    *time.Time // optional link expiry
-	Unlisted     bool       // public-tier unlisted flag
 }
 
 // SetSiteAccess sets a site's access_mode (the RouteValue source) AND upserts the
@@ -109,7 +107,7 @@ func (s *Store) SetSiteAccess(ctx context.Context, t Tenant, p SetAccessParams) 
 			return err
 		}
 
-		// Upsert the policy mirror (mode + password_hash + expires_at + unlisted).
+		// Upsert the policy mirror (mode + password_hash + expires_at).
 		pwHash := pgtype.Text{}
 		if p.Mode == projection.AccessPassword && p.PasswordHash != "" {
 			pwHash = pgtype.Text{String: p.PasswordHash, Valid: true}
@@ -124,7 +122,6 @@ func (s *Store) SetSiteAccess(ctx context.Context, t Tenant, p SetAccessParams) 
 			Mode:         p.Mode,
 			PasswordHash: pwHash,
 			ExpiresAt:    exp,
-			Unlisted:     p.Unlisted,
 		})
 		if err != nil {
 			if checkViolation(err) {
@@ -335,7 +332,6 @@ func accessPolicyFromDB(r db.AppSiteAccessPolicy) AccessPolicy {
 		SiteID:    r.SiteID,
 		OrgID:     r.OrgID,
 		Mode:      r.Mode,
-		Unlisted:  r.Unlisted,
 		UpdatedAt: r.UpdatedAt,
 	}
 	if r.PasswordHash.Valid {

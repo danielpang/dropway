@@ -89,7 +89,7 @@ func (f *fakeStore) SetSiteAccess(_ context.Context, t store.Tenant, p store.Set
 	}
 	s.AccessMode = p.Mode
 	f.sites[p.SiteID] = s
-	pol := store.AccessPolicy{SiteID: p.SiteID, OrgID: t.OrgID, Mode: p.Mode, PasswordHash: p.PasswordHash, ExpiresAt: p.ExpiresAt, Unlisted: p.Unlisted}
+	pol := store.AccessPolicy{SiteID: p.SiteID, OrgID: t.OrgID, Mode: p.Mode, PasswordHash: p.PasswordHash, ExpiresAt: p.ExpiresAt}
 	f.p2().policies[p.SiteID] = pol
 	res := store.PublishResult{Site: s}
 	if s.CurrentVersionID != nil {

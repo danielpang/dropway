@@ -604,9 +604,10 @@ type Querier interface {
 	UpsertPreviewRoute(ctx context.Context, arg UpsertPreviewRouteParams) error
 	UpsertReviewRead(ctx context.Context, arg UpsertReviewReadParams) (AppReviewReadState, error)
 	// Insert or replace the per-site access policy (one row per site, PK = site_id).
-	// password_hash is non-null only for mode='password'; expires_at / unlisted are
-	// optional. The policy-mirror external-sharing trigger (0004) rejects mode='public'
-	// under a false org policy.
+	// password_hash is non-null only for mode='password'; expires_at is optional. The
+	// unlisted column is no longer written (the option was removed): new rows take its
+	// default and existing rows keep their value. The policy-mirror external-sharing
+	// trigger (0004) rejects mode='public' under a false org policy.
 	UpsertSiteAccessPolicy(ctx context.Context, arg UpsertSiteAccessPolicyParams) (AppSiteAccessPolicy, error)
 	// Add a skill to a folder (or update its preset flag if already a member).
 	UpsertSkillFolderItem(ctx context.Context, arg UpsertSkillFolderItemParams) error

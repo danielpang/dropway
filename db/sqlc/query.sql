@@ -428,16 +428,16 @@ WHERE id = $1 AND org_id = $3;
 
 -- name: UpsertSiteAccessPolicy :one
 -- Insert or replace the per-site access policy (one row per site, PK = site_id).
--- password_hash is non-null only for mode='password'; expires_at / unlisted are
--- optional. The policy-mirror external-sharing trigger (0004) rejects mode='public'
--- under a false org policy.
-INSERT INTO app.site_access_policy (site_id, org_id, mode, password_hash, expires_at, unlisted, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, now())
+-- password_hash is non-null only for mode='password'; expires_at is optional. The
+-- unlisted column is no longer written (the option was removed): new rows take its
+-- default and existing rows keep their value. The policy-mirror external-sharing
+-- trigger (0004) rejects mode='public' under a false org policy.
+INSERT INTO app.site_access_policy (site_id, org_id, mode, password_hash, expires_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, now())
 ON CONFLICT (site_id) DO UPDATE
 SET mode          = EXCLUDED.mode,
     password_hash = EXCLUDED.password_hash,
     expires_at    = EXCLUDED.expires_at,
-    unlisted      = EXCLUDED.unlisted,
     updated_at    = now()
 WHERE app.site_access_policy.org_id = EXCLUDED.org_id
 RETURNING site_id, org_id, mode, password_hash, expires_at, unlisted, updated_at;
